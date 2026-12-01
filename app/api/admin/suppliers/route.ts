@@ -65,7 +65,7 @@ async function getAcctShopBalance(): Promise<number | null> {
 
 /** "₦152,300 · $98.26": Naira first (what you compare against prices), dollars after. */
 function ngnLabel(usdAmount: number | null, rate: number): string {
-  return usdAmount == null ? "N/A" : `₦${formatAmount(Math.round(usdAmount * rate))} · ${usdAmount.toFixed(2)}`;
+  return usdAmount == null ? "N/A" : `₦${formatAmount(Math.round(usdAmount * rate))} · $${usdAmount.toFixed(2)}`;
 }
 
 export async function GET() {
