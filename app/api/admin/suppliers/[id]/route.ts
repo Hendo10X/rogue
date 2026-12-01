@@ -6,12 +6,33 @@ import { db } from "@/db/drizzle";
 import { supplier, listing, order, supplierOrder } from "@/db/schema";
 import { eq, inArray, sql } from "drizzle-orm";
 import { verifyAdminSession } from "@/lib/admin-auth";
+import { setSupplierRate, USD_LOG_SUPPLIERS } from "@/lib/supplier-rates";
 
 async function requireAdmin() {
   const cookieStore = await cookies();
   const token = cookieStore.get("admin_session")?.value;
   if (!token) return null;
   return verifyAdminSession(token);
+}
+
+// PATCH { ngnRate: number | null } — what this supplier charges in ₦ for $1
+// (null = use the site rate). Re-costs its listings straight away.
+export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  if (!(await requireAdmin())) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { id } = await params;
+  const [sup] = await db.select({ id: supplier.id, slug: supplier.slug, name: supplier.name }).from(supplier).where(eq(supplier.id, id)).limit(1);
+  if (!sup) return NextResponse.json({ error: "Supplier not found" }, { status: 404 });
+  if (!(USD_LOG_SUPPLIERS as readonly string[]).includes(sup.slug)) {
+    return NextResponse.json({ error: "This supplier doesn't price in dollars." }, { status: 400 });
+  }
+  const body = (await req.json().catch(() => null)) as { ngnRate?: unknown } | null;
+  const raw = body?.ngnRate;
+  const rate = raw === null || raw === "" ? null : Number(raw);
+  if (rate !== null && !(Number.isFinite(rate) && rate >= 100 && rate <= 100000)) {
+    return NextResponse.json({ error: "Enter the ₦ amount for $1, e.g. 1550." }, { status: 400 });
+  }
+  const recosted = await setSupplierRate(sup.id, sup.slug, rate === null ? null : Math.round(rate * 100) / 100);
+  return NextResponse.json({ ok: true, name: sup.name, ngnRate: rate, recosted });
 }
 
 // DELETE — remove a supplier from the web app. Order history is protected by

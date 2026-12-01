@@ -77,12 +77,20 @@ export function computeMarketplacePriceNgn(
   rate: number,
   pricing: MarketplacePricing,
 ): number {
-  const baseNgn = (Number.isFinite(supplierPriceUsd) ? supplierPriceUsd : 0) * rate;
-  const final =
-    baseNgn < pricing.thresholdNaira
-      ? baseNgn + pricing.flatFeeNaira
-      : baseNgn * (1 + pricing.percent / 100);
+  return marketplacePriceFromCostNgn((Number.isFinite(supplierPriceUsd) ? supplierPriceUsd : 0) * rate, pricing);
+}
+
+/** Final customer price (NGN) from what the log costs us in ₦ (see lib/supplier-rates.ts). */
+export function marketplacePriceFromCostNgn(costNgn: number, pricing: MarketplacePricing): number {
+  const base = Number.isFinite(costNgn) ? costNgn : 0;
+  const final = base < pricing.thresholdNaira ? base + pricing.flatFeeNaira : base * (1 + pricing.percent / 100);
   return roundClean(final);
+}
+
+/** The ₦ cost above which a percentage-tier log would exceed the cap; null when no cap. */
+export function capCostNgn(pricing: MarketplacePricing): number | null {
+  if (pricing.priceCapNaira <= 0) return null;
+  return pricing.priceCapNaira / (1 + pricing.percent / 100);
 }
 
 export function isAboveCap(

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
-import { formatAmount } from "@/lib/currency";
+import { formatAmount, getUSDtoNGNRate } from "@/lib/currency";
+import { getSupplierRates, rateFor, USD_LOG_SUPPLIERS } from "@/lib/supplier-rates";
+import { getLowBalanceThreshold } from "@/lib/suppliers/balance-alert";
 
 export const dynamic = "force-dynamic";
 import { cookies } from "next/headers";
@@ -18,8 +20,6 @@ async function requireAdmin() {
   return verifyAdminSession(token);
 }
 
-// USD balance below this is flagged "low" in the admin panel.
-const LOW_USD_THRESHOLD = 10;
 
 // ShopViaClone runs the same clone script as AcctShop: the reseller balance
 // comes from profile.php → data.money. (balance.php does not exist — it 404s,
@@ -63,8 +63,9 @@ async function getAcctShopBalance(): Promise<number | null> {
   }
 }
 
-function usd(n: number | null): string {
-  return n == null ? "N/A" : `$${n.toFixed(2)}`;
+/** "₦152,300 · $98.26": Naira first (what you compare against prices), dollars after. */
+function ngnLabel(usdAmount: number | null, rate: number): string {
+  return usdAmount == null ? "N/A" : `₦${formatAmount(Math.round(usdAmount * rate))} · ${usdAmount.toFixed(2)}`;
 }
 
 export async function GET() {
@@ -79,6 +80,8 @@ export async function GET() {
     (s: { name: string; status: string }) => !(/store\s*-?sm/i.test(s.name) && s.status !== "active"),
   );
   const accszoneKey = suppliers.find((s: { slug: string }) => s.slug === "accszone")?.apiKey;
+  const [siteRate, rates, threshold] = await Promise.all([getUSDtoNGNRate(), getSupplierRates(), getLowBalanceThreshold()]);
+  const usdPriced = new Set<string>(USD_LOG_SUPPLIERS);
 
   // Fetch balances in parallel
   const [boostingBalance, svcBalance, acctShopBalance, proxyBalance, otpBalances, accszoneBalance] = await Promise.all([
@@ -99,13 +102,16 @@ export async function GET() {
     if (s.slug === "shopviaclone") num = svcBalance;
     else if (s.slug === "acctshop") num = acctShopBalance;
     else if (s.slug === "accszone") num = accszoneBalance;
+    const rate = rateFor(s.slug, siteRate, rates);
     return {
       id: s.id,
       name: s.name,
       slug: s.slug,
       status: s.status,
-      balance: usd(num),
-      low: num != null && num < LOW_USD_THRESHOLD,
+      balance: ngnLabel(num, rate),
+      low: num != null && num * rate < threshold,
+      // Log suppliers that price in USD: the admin can set their own ₦/$ rate.
+      ...(usdPriced.has(s.slug) ? { ngnRate: rates[s.slug] ?? null, siteRate: Math.round(siteRate * 100) / 100 } : {}),
     };
   });
 
@@ -121,13 +127,13 @@ export async function GET() {
     });
   }
 
-  // Proxies and OTP numbers are paid from prepaid USD balances too.
+  // Proxies and OTP numbers are paid from prepaid USD balances too (shown in ₦ at the site rate).
   const otpRows = otpBalances
     .filter((b) => b.configured)
     .map((b) => [`otp-${b.provider}`, `${b.label} (OTP numbers)`, b.balanceUsd] as const);
   for (const [id, name, num] of [["proxy-seller", "Proxy-seller (Proxies)", proxyBalance] as const, ...otpRows]) {
     if (num === undefined) continue;
-    rows.push({ id, name, slug: id, status: "active", balance: usd(num), low: num != null && num < LOW_USD_THRESHOLD });
+    rows.push({ id, name, slug: id, status: "active", balance: ngnLabel(num, siteRate), low: num != null && num * siteRate < threshold });
   }
 
   return NextResponse.json(rows);

@@ -4,6 +4,7 @@ import { getSetting, setSetting } from "@/lib/admin-auth";
 import { sendTelegramMessage, escapeHtml } from "@/lib/telegram";
 import { fetchSupplierBalance } from "./adapter";
 import { getUSDtoNGNRate } from "@/lib/currency";
+import { getSupplierRates, rateFor } from "@/lib/supplier-rates";
 
 /**
  * Supplier low-balance alerting.
@@ -52,10 +53,14 @@ function fmt(n: number): string {
  */
 const SUPPLIER_BALANCE_CURRENCY: Record<string, "USD" | "NGN"> = {
   shopviaclone: "USD",
+  acctshop: "USD",
+  accszone: "USD",
 };
+/** AcctShop's profile reports money in cents, like its prices. */
+const USD_PER_UNIT: Record<string, number> = { acctshop: 0.01 };
 
 function balanceLabel(balance: number, currency: "USD" | "NGN", ngn: number): string {
-  return currency === "USD" ? `$${fmt(balance)} (≈ ₦${fmt(ngn)})` : `₦${fmt(balance)}`;
+  return currency === "USD" ? `₦${fmt(Math.round(ngn))} ($${fmt(balance)})` : `₦${fmt(balance)}`;
 }
 
 export interface SupplierBalanceStatus {
@@ -78,7 +83,7 @@ export interface SupplierBalanceStatus {
  * Never throws — a supplier that can't be read just reports balance: null.
  */
 export async function checkSupplierBalances(): Promise<SupplierBalanceStatus[]> {
-  const [threshold, rate] = await Promise.all([getLowBalanceThreshold(), getUSDtoNGNRate()]);
+  const [threshold, siteRate, rates] = await Promise.all([getLowBalanceThreshold(), getUSDtoNGNRate(), getSupplierRates()]);
   const suppliers = await db.select().from(supplier);
   const out: SupplierBalanceStatus[] = [];
 
@@ -87,8 +92,11 @@ export async function checkSupplierBalances(): Promise<SupplierBalanceStatus[]> 
       sup.status === "active" && !!sup.apiUrl && !!sup.apiKey && !sup.apiUrl.startsWith("manual");
     if (!isApi) continue;
 
-    const { balance, shape } = await fetchSupplierBalance({ baseUrl: sup.apiUrl!, apiKey: sup.apiKey! });
+    const { balance: raw, shape } = await fetchSupplierBalance({ baseUrl: sup.apiUrl!, apiKey: sup.apiKey! });
     const currency = SUPPLIER_BALANCE_CURRENCY[sup.slug] ?? "NGN";
+    const balance = raw == null ? null : raw * (USD_PER_UNIT[sup.slug] ?? 1);
+    // At the supplier's own ₦/$ rate when set (lib/supplier-rates.ts), so it matches the admin panel.
+    const rate = rateFor(sup.slug, siteRate, rates);
     const balanceNgn = balance == null ? null : currency === "USD" ? balance * rate : balance;
     const low = balanceNgn != null && balanceNgn < threshold;
     let alerted = false;

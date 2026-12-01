@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { listingCostNgn } from "@/lib/bulk-pricing";
 import { db } from "@/db/drizzle";
 import { listing, supplier } from "@/db/schema";
 import { and, eq, sql, desc } from "drizzle-orm";
@@ -59,6 +60,7 @@ export async function GET(req: NextRequest) {
         category: listing.categoryName,
         stock: listing.stock,
         supplierPrice: listing.supplierPrice,
+        metadata: listing.metadata,
       })
       .from(listing)
       .innerJoin(supplier, eq(listing.supplierId, supplier.id))
@@ -69,8 +71,7 @@ export async function GET(req: NextRequest) {
   ]);
 
   const items = rows.map((r: any) => {
-    const cost = parseFloat(r.supplierPrice);
-    const priceNgn = Math.round(applyApiMarkup(cost, apiMarkup) * rate);
+    const priceNgn = Math.round(applyApiMarkup(listingCostNgn(r, rate), apiMarkup));
     return {
       slug: r.slug,
       title: r.title,

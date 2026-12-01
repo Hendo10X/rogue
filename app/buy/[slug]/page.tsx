@@ -4,7 +4,9 @@ import { notFound } from "next/navigation";
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/drizzle";
 import { listing } from "@/db/schema";
-import { getMarketplacePricing, computeMarketplacePriceNgn } from "@/lib/pricing";
+import { getMarketplacePricing, marketplacePriceFromCostNgn } from "@/lib/pricing";
+import { listingCostNgn } from "@/lib/bulk-pricing";
+import { listingCostSql } from "@/lib/supplier-rates";
 import { getUSDtoNGNRate } from "@/lib/currency";
 import { getBoostingPricer } from "@/lib/boosting/profit";
 import { getHiddenServiceIds } from "@/lib/boosting/hidden";
@@ -80,17 +82,18 @@ async function getAccountPreview(match: string) {
           categoryName: listing.categoryName,
           stock: listing.stock,
           supplierPrice: listing.supplierPrice,
+          metadata: listing.metadata,
         })
         .from(listing)
         .where(where)
-        .orderBy(sql`${listing.supplierPrice} ASC`)
+        .orderBy(sql`${listingCostSql(rate)} ASC`)
         .limit(12),
     ]);
     const items: PreviewItem[] = rows.map((r: any) => ({
       title: r.title,
       subtitle: r.categoryName,
       stock: r.stock,
-      price: computeMarketplacePriceNgn(parseFloat(r.supplierPrice), rate, pricing),
+      price: marketplacePriceFromCostNgn(listingCostNgn(r, rate), pricing),
     }));
     return {
       count: countRes[0]?.count ?? 0,
