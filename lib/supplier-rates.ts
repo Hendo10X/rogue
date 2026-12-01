@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/drizzle";
 import { adminSettings, listing } from "@/db/schema";
 import { getSetting, setSetting } from "@/lib/admin-auth";
-import { fetchShopNgnRate } from "@/lib/suppliers/shop-rate";
+import { readShopNgnRate } from "@/lib/suppliers/shop-rate";
 
 /**
  * What each log supplier really charges in ₦ for $1.
@@ -35,22 +35,43 @@ const MAX_JUMP = 0.25;
 
 export type SupplierRates = Record<string, number>;
 export type AutoRate = { rate: number; checkedAt: string };
-export type SupplierRateInfo = { manual: number | null; auto: AutoRate | null; effective: number | null };
+export type SupplierRateInfo = {
+  manual: number | null;
+  /** The last good automatic reading. */
+  auto: AutoRate | null;
+  /** When the storefront was last tried, and why that try failed (null = it worked). */
+  triedAt: string | null;
+  lastError: string | null;
+  effective: number | null;
+};
+/** What's stored per supplier: the last good reading plus the last attempt. */
+type AutoState = { auto: AutoRate | null; triedAt: string | null; lastError: string | null };
 
 function num(v: string | null | undefined): number | null {
   const n = parseFloat(v ?? "");
   return Number.isFinite(n) && n > 0 ? n : null;
 }
 
-function parseAuto(v: string | null | undefined): (AutoRate & { triedAt?: string }) | null {
+function parseAuto(v: string | null | undefined): AutoState {
   try {
-    const o = JSON.parse(v ?? "") as { rate?: unknown; checkedAt?: unknown; triedAt?: unknown };
+    const o = JSON.parse(v ?? "") as { rate?: unknown; checkedAt?: unknown; triedAt?: unknown; lastError?: unknown };
     const rate = Number(o.rate);
-    if (!(Number.isFinite(rate) && rate > 0) || typeof o.checkedAt !== "string") return null;
-    return { rate, checkedAt: o.checkedAt, ...(typeof o.triedAt === "string" ? { triedAt: o.triedAt } : {}) };
+    const good = o.rate != null && Number.isFinite(rate) && rate > 0 && typeof o.checkedAt === "string";
+    return {
+      auto: good ? { rate, checkedAt: o.checkedAt as string } : null,
+      triedAt: typeof o.triedAt === "string" ? o.triedAt : typeof o.checkedAt === "string" ? o.checkedAt : null,
+      lastError: typeof o.lastError === "string" ? o.lastError : null,
+    };
   } catch {
-    return null;
+    return { auto: null, triedAt: null, lastError: null };
   }
+}
+
+function storeAuto(slug: string, st: AutoState) {
+  return setSetting(
+    AUTO_KEY(slug),
+    JSON.stringify({ rate: st.auto?.rate ?? null, checkedAt: st.auto?.checkedAt ?? null, triedAt: st.triedAt, lastError: st.lastError }),
+  );
 }
 
 /** The rate each supplier uses (slug → rate): the admin's own, else the automatic one. */
@@ -73,12 +94,9 @@ export async function getAllRateInfo(): Promise<Record<string, SupplierRateInfo>
     for (const r of rows as { key: string; value: string }[]) {
       const [prefix, slug] = r.key.split(":");
       if (!slug) continue;
-      const info = (out[slug] ??= { manual: null, auto: null, effective: null });
+      const info = (out[slug] ??= { manual: null, auto: null, triedAt: null, lastError: null, effective: null });
       if (prefix === "supplier_ngn_rate") info.manual = num(r.value);
-      else if (prefix === "supplier_ngn_rate_auto") {
-        const a = parseAuto(r.value);
-        info.auto = a ? { rate: a.rate, checkedAt: a.checkedAt } : null;
-      }
+      else if (prefix === "supplier_ngn_rate_auto") Object.assign(info, parseAuto(r.value));
     }
     for (const i of Object.values(out)) i.effective = i.manual ?? i.auto?.rate ?? null;
   } catch {
@@ -90,7 +108,7 @@ export async function getAllRateInfo(): Promise<Record<string, SupplierRateInfo>
 /** The rate this supplier uses (admin's own, else automatic), or null for the site rate. */
 export async function getSupplierRate(slug: string): Promise<number | null> {
   const [manual, auto] = await Promise.all([getSetting(KEY(slug)), getSetting(AUTO_KEY(slug))]);
-  return num(manual) ?? parseAuto(auto)?.rate ?? null;
+  return num(manual) ?? parseAuto(auto).auto?.rate ?? null;
 }
 
 /** The ₦/$ rate to use for this supplier: its own when known, else the site rate. */
@@ -100,30 +118,44 @@ export function rateFor(slug: string | null | undefined, siteRate: number, rates
 
 /**
  * Re-reads the supplier's rate from its storefront when the last try is over
- * ~an hour old. A failed or implausible read (outside ₦300–₦10,000, or more
- * than 25% away from the last good rate) keeps the last good rate. Never throws.
+ * ~an hour old (or now, with `force` — the admin's "Check now"). A failed or
+ * implausible read (outside ₦300–₦10,000, or more than 25% away from the last
+ * good rate) keeps the last good rate; why it failed is saved and shown on the
+ * Suppliers page. Returns the rate in use and the error, if any. Never throws.
  */
-export async function refreshAutoRate(slug: string, baseUrl: string, now = Date.now()): Promise<number | null> {
+export async function refreshAutoRate(
+  slug: string,
+  baseUrl: string,
+  now = Date.now(),
+  { force = false }: { force?: boolean } = {},
+): Promise<{ rate: number | null; error: string | null }> {
   try {
     const prev = parseAuto(await getSetting(AUTO_KEY(slug)));
-    const lastTry = Date.parse(prev?.triedAt ?? prev?.checkedAt ?? "");
-    if (Number.isFinite(lastTry) && now - lastTry < AUTO_EVERY_MS) return prev?.rate ?? null;
-
-    const read = await fetchShopNgnRate(baseUrl);
-    const plausible =
-      read != null && read >= 300 && read <= 10000 && (!prev || Math.abs(read - prev.rate) / prev.rate <= MAX_JUMP);
-    const at = new Date(now).toISOString();
-    if (plausible) {
-      await setSetting(AUTO_KEY(slug), JSON.stringify({ rate: read, checkedAt: at, triedAt: at }));
-      return read;
+    const lastTry = Date.parse(prev.triedAt ?? "");
+    if (!force && Number.isFinite(lastTry) && now - lastTry < AUTO_EVERY_MS) {
+      return { rate: prev.auto?.rate ?? null, error: prev.lastError };
     }
-    if (read != null) console.error(`[SupplierRate] ignored ${slug} reading ₦${read}/$ (last good: ${prev?.rate ?? "none"})`);
-    // Remember the attempt so a site that's down isn't hammered every page load.
-    if (prev) await setSetting(AUTO_KEY(slug), JSON.stringify({ ...prev, triedAt: at }));
-    return prev?.rate ?? null;
+
+    const read = await readShopNgnRate(baseUrl);
+    const at = new Date(now).toISOString();
+    let error: string | null = read.error ?? null;
+    if (read.rate != null) {
+      if (read.rate < 300 || read.rate > 10000) error = `₦${read.rate}/$ doesn't look right`;
+      else if (prev.auto && Math.abs(read.rate - prev.auto.rate) / prev.auto.rate > MAX_JUMP) {
+        error = `₦${read.rate}/$ is too far from the last good ₦${prev.auto.rate}/$`;
+      }
+    }
+    if (!error && read.rate != null) {
+      await storeAuto(slug, { auto: { rate: read.rate, checkedAt: at }, triedAt: at, lastError: null });
+      return { rate: read.rate, error: null };
+    }
+    console.error(`[SupplierRate] ${slug}: ${error}`);
+    // Remember the attempt (and why) so a site that's down isn't hammered and the admin can see it.
+    await storeAuto(slug, { auto: prev.auto, triedAt: at, lastError: error });
+    return { rate: prev.auto?.rate ?? null, error };
   } catch (err) {
     console.error("[SupplierRate] refresh failed", slug, err);
-    return null;
+    return { rate: null, error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -134,7 +166,7 @@ export async function refreshAutoRate(slug: string, baseUrl: string, now = Date.
  */
 export async function setSupplierRate(supplierId: string, slug: string, rate: number | null): Promise<number> {
   await setSetting(KEY(slug), rate == null ? "" : String(rate));
-  const effective = rate ?? parseAuto(await getSetting(AUTO_KEY(slug)))?.rate ?? null;
+  const effective = rate ?? parseAuto(await getSetting(AUTO_KEY(slug))).auto?.rate ?? null;
   return recostListings(supplierId, effective);
 }
 

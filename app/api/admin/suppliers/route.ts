@@ -119,6 +119,10 @@ export async function GET() {
             ngnRate: rateInfo[s.slug]?.manual ?? null,
             autoRate: rateInfo[s.slug]?.auto?.rate ?? null,
             autoCheckedAt: rateInfo[s.slug]?.auto?.checkedAt ?? null,
+            autoTriedAt: rateInfo[s.slug]?.triedAt ?? null,
+            autoError: rateInfo[s.slug]?.lastError ?? null,
+            // AccsZone has a different API: its rate can only be typed in.
+            canAutoRate: s.slug !== "accszone",
             siteRate: Math.round(siteRate * 100) / 100,
           }
         : {}),

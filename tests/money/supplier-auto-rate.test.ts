@@ -86,7 +86,11 @@ async function main() {
   storefrontUp = false;
   await refreshAutoRate("acctshop", "https://acctshop.test", Date.now() + 3 * 60 * 60 * 1000);
   check("site down: still ₦1,600", (await getAllRateInfo()).acctshop?.auto?.rate === 1600);
+  info = (await getAllRateInfo()).acctshop;
+  check("…and says why (shown on Suppliers)", /didn't load \(HTTP 503\)/.test(info?.lastError ?? ""), info?.lastError);
   storefrontUp = true;
+  const forced = await refreshAutoRate("acctshop", "https://acctshop.test", Date.now() + 3 * 60 * 60 * 1000 + 60_000, { force: true });
+  check("'Check now' reads straight away and clears the error", forced.rate === 1600 && forced.error === null && (await getAllRateInfo()).acctshop?.lastError === null, forced);
   shopRate = 160; // a broken page (e.g. prices in the wrong unit)
   await refreshAutoRate("acctshop", "https://acctshop.test", Date.now() + 5 * 60 * 60 * 1000);
   check("wild jump ignored: still ₦1,600", (await getAllRateInfo()).acctshop?.auto?.rate === 1600);

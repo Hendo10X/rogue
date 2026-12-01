@@ -58,17 +58,42 @@ async function get(url: string, cookie?: string): Promise<string> {
   return res.text();
 }
 
-/** The supplier's ₦ per $1 from its storefront, or null if it can't be read reliably. */
-export async function fetchShopNgnRate(baseUrl: string): Promise<number | null> {
+export type ShopRateRead = { rate: number; error?: undefined } | { rate: null; error: string };
+
+/** Network failures say why (timeout, refused…), not just undici's "fetch failed". */
+function why(err: unknown): string {
+  const cause = (err as { cause?: { code?: string } })?.cause;
+  if (cause?.code) return cause.code;
+  if (err instanceof Error) return err.name === "TimeoutError" ? "timed out" : err.message;
+  return String(err);
+}
+
+/** The supplier's ₦ per $1 from its storefront, or why it couldn't be read. Never throws. */
+export async function readShopNgnRate(baseUrl: string): Promise<ShopRateRead> {
+  const base = baseUrl.replace(/\/+$/, "");
+  let ids: Record<string, string>;
   try {
-    const base = baseUrl.replace(/\/+$/, "");
-    const ids = parseCurrencyIds(await get(`${base}/`));
-    if (!ids.USD || !ids.NGN) return null;
+    ids = parseCurrencyIds(await get(`${base}/`));
+  } catch (err) {
+    return { rate: null, error: `their site didn't load (${why(err)})` };
+  }
+  if (!ids.USD || !ids.NGN) return { rate: null, error: "their site has no USD/NGN switch" };
+  let usd: number[], ngn: number[];
+  try {
     const list = `${base}/ajaxs/client/load_products.php`;
     const [usdHtml, ngnHtml] = await Promise.all([get(list, `currency=${ids.USD}`), get(list, `currency=${ids.NGN}`)]);
-    return rateFromPrices(parsePrices(usdHtml), parsePrices(ngnHtml));
+    [usd, ngn] = [parsePrices(usdHtml), parsePrices(ngnHtml)];
   } catch (err) {
-    console.error("[ShopRate] couldn't read rate", baseUrl, err instanceof Error ? err.message : err);
-    return null;
+    return { rate: null, error: `their product list didn't load (${why(err)})` };
   }
+  const rate = rateFromPrices(usd, ngn);
+  if (rate == null) return { rate: null, error: `prices didn't match up (${usd.length} in $, ${ngn.length} in ₦)` };
+  return { rate };
+}
+
+/** The supplier's ₦ per $1 from its storefront, or null if it can't be read reliably. */
+export async function fetchShopNgnRate(baseUrl: string): Promise<number | null> {
+  const r = await readShopNgnRate(baseUrl);
+  if (r.error) console.error("[ShopRate] couldn't read rate", baseUrl, r.error);
+  return r.rate;
 }
