@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { formatAmount, getUSDtoNGNRate } from "@/lib/currency";
-import { getSupplierRates, rateFor, USD_LOG_SUPPLIERS } from "@/lib/supplier-rates";
+import { getAllRateInfo, rateFor, USD_LOG_SUPPLIERS, type SupplierRates } from "@/lib/supplier-rates";
 import { getLowBalanceThreshold } from "@/lib/suppliers/balance-alert";
 
 export const dynamic = "force-dynamic";
@@ -80,7 +80,10 @@ export async function GET() {
     (s: { name: string; status: string }) => !(/store\s*-?sm/i.test(s.name) && s.status !== "active"),
   );
   const accszoneKey = suppliers.find((s: { slug: string }) => s.slug === "accszone")?.apiKey;
-  const [siteRate, rates, threshold] = await Promise.all([getUSDtoNGNRate(), getSupplierRates(), getLowBalanceThreshold()]);
+  const [siteRate, rateInfo, threshold] = await Promise.all([getUSDtoNGNRate(), getAllRateInfo(), getLowBalanceThreshold()]);
+  const rates: SupplierRates = Object.fromEntries(
+    Object.entries(rateInfo).flatMap(([slug, i]) => (i.effective != null ? [[slug, i.effective]] : [])),
+  );
   const usdPriced = new Set<string>(USD_LOG_SUPPLIERS);
 
   // Fetch balances in parallel
@@ -111,7 +114,14 @@ export async function GET() {
       balance: ngnLabel(num, rate),
       low: num != null && num * rate < threshold,
       // Log suppliers that price in USD: the admin can set their own ₦/$ rate.
-      ...(usdPriced.has(s.slug) ? { ngnRate: rates[s.slug] ?? null, siteRate: Math.round(siteRate * 100) / 100 } : {}),
+      ...(usdPriced.has(s.slug)
+        ? {
+            ngnRate: rateInfo[s.slug]?.manual ?? null,
+            autoRate: rateInfo[s.slug]?.auto?.rate ?? null,
+            autoCheckedAt: rateInfo[s.slug]?.auto?.checkedAt ?? null,
+            siteRate: Math.round(siteRate * 100) / 100,
+          }
+        : {}),
     };
   });
 

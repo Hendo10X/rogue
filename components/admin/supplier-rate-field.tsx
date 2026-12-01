@@ -5,18 +5,34 @@ import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 
+function ago(iso: string): string {
+  const mins = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} min ago`;
+  const h = Math.round(mins / 60);
+  return h < 48 ? `${h}h ago` : `${Math.round(h / 24)} days ago`;
+}
+
+const ngn = (n: number) => `₦${n.toLocaleString("en-NG")}`;
+
 /**
- * "₦ per $1" for a USD-priced log supplier: what it really charges you when you
- * fund it. Empty = the site rate. Saving re-costs that supplier's logs at once.
+ * "₦ per $1" for a USD-priced log supplier. The rate read automatically from
+ * the supplier's site is used unless the admin types their own number here
+ * (an override). Empty box = automatic, else the site rate. Saving re-costs
+ * that supplier's logs at once.
  */
 export function SupplierRateField({
   supplierId,
   ngnRate,
+  autoRate,
+  autoCheckedAt,
   siteRate,
   onSaved,
 }: {
   supplierId: string;
   ngnRate: number | null;
+  autoRate: number | null;
+  autoCheckedAt: string | null;
   siteRate: number;
   onSaved: () => void;
 }) {
@@ -24,20 +40,20 @@ export function SupplierRateField({
   const [saving, setSaving] = useState(false);
   const dirty = value.trim() !== (ngnRate != null ? String(ngnRate) : "");
 
-  async function save() {
+  async function save(next: string) {
     setSaving(true);
     try {
       const res = await fetch(`/api/admin/suppliers/${supplierId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ngnRate: value.trim() === "" ? null : Number(value) }),
+        body: JSON.stringify({ ngnRate: next.trim() === "" ? null : Number(next) }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Couldn't save the rate");
       toast.success(
         data.ngnRate == null
-          ? `${data.name}: back to the site rate · ${data.recosted} logs re-priced`
-          : `${data.name}: ₦${Number(data.ngnRate).toLocaleString("en-NG")} per $1 · ${data.recosted} logs re-priced`,
+          ? `${data.name}: back to ${autoRate ? "the automatic rate" : "the site rate"} · ${data.recosted} logs re-priced`
+          : `${data.name}: ${ngn(Number(data.ngnRate))} per $1 · ${data.recosted} logs re-priced`,
       );
       onSaved();
     } catch (e) {
@@ -47,6 +63,13 @@ export function SupplierRateField({
     }
   }
 
+  const status =
+    ngnRate != null
+      ? `Your own rate${autoRate ? ` · their site says ${ngn(autoRate)}` : ""}`
+      : autoRate && autoCheckedAt
+        ? `Auto from their site · checked ${ago(autoCheckedAt)}`
+        : `Using the site rate (${ngn(siteRate)})`;
+
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-center gap-1.5">
@@ -55,21 +78,33 @@ export function SupplierRateField({
           inputMode="decimal"
           value={value}
           onChange={(e) => setValue(e.target.value.replace(/[^0-9.]/g, ""))}
-          placeholder={siteRate.toLocaleString("en-NG")}
-          aria-label="Naira this supplier charges for $1"
+          placeholder={(autoRate ?? siteRate).toLocaleString("en-NG")}
+          aria-label="Naira this supplier charges for $1 (leave empty for automatic)"
           className="h-8 w-24 text-sm"
           disabled={saving}
         />
         <span className="text-xs text-muted-foreground">per $1</span>
         {dirty && (
-          <Button size="sm" className="h-8" onClick={save} disabled={saving}>
+          <Button size="sm" className="h-8" onClick={() => save(value)} disabled={saving}>
             {saving ? "Saving…" : "Save"}
           </Button>
         )}
+        {!dirty && ngnRate != null && autoRate != null && (
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8"
+            onClick={() => {
+              setValue("");
+              void save("");
+            }}
+            disabled={saving}
+          >
+            Use auto
+          </Button>
+        )}
       </div>
-      <p className="text-[11px] text-muted-foreground">
-        {ngnRate == null ? `Using the site rate (₦${siteRate.toLocaleString("en-NG")})` : `Site rate is ₦${siteRate.toLocaleString("en-NG")}`}
-      </p>
+      <p className="text-[11px] text-muted-foreground">{status}</p>
     </div>
   );
 }
