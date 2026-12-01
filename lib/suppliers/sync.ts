@@ -4,7 +4,8 @@ import { eq, and, notInArray } from "drizzle-orm";
 import { fetchSupplierProducts } from "./adapter";
 import { isAccszone } from "./accszone";
 import { getUSDtoNGNRate } from "../currency";
-import { getMarketplacePricing, computeMarketplacePriceNgn } from "../pricing";
+import { getMarketplacePricing, marketplacePriceFromCostNgn } from "../pricing";
+import { getSupplierRate } from "../supplier-rates";
 import type { SupplierProduct } from "./types";
 
 export function inferPlatform(categoryName: string, productName: string): string {
@@ -79,9 +80,10 @@ export async function syncListingsForSupplier(supplierId: string) {
     throw new Error("Invalid supplier response");
   }
 
-  const [pricing, rate] = await Promise.all([
+  const [pricing, rate, ownRate] = await Promise.all([
     getMarketplacePricing(),
     getUSDtoNGNRate(),
+    getSupplierRate(sup.slug),
   ]);
 
   // AcctShop's API reports prices in cents (e.g. 220 = $2.20); ShopViaClone
@@ -112,7 +114,9 @@ export async function syncListingsForSupplier(supplierId: string) {
 
     const supplierPriceUsd = parseFloat(p.price) * priceScaleToUsd;
     const rule = accszone && pricing.accszone ? { ...pricing, ...pricing.accszone } : pricing;
-    const ourPriceNgn = computeMarketplacePriceNgn(supplierPriceUsd, rate, rule);
+    // What it really costs us in ₦: at the supplier's own rate when set (lib/supplier-rates.ts).
+    const costNgn = Math.round(supplierPriceUsd * (ownRate ?? rate) * 100) / 100;
+    const ourPriceNgn = marketplacePriceFromCostNgn(costNgn, rule);
 
     const inferredPlatform = inferPlatform(p.categoryName || "", p.name);
     const regionalFacebookPlatform =
@@ -136,7 +140,13 @@ export async function syncListingsForSupplier(supplierId: string) {
       currency: "NGN",
       stock: stockVal,
       // "source" lets AccsZone logs get their own profit and stay off the public API.
-      metadata: { min: p.min, max: p.max, ...(accszone ? { source: "accszone" } : {}) },
+      metadata: {
+        min: p.min,
+        max: p.max,
+        ...(accszone ? { source: "accszone" } : {}),
+        // Only stored with the supplier's own rate; otherwise the live site rate applies.
+        ...(ownRate ? { costNgn } : {}),
+      },
     };
 
     if (existing) {

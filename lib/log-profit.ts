@@ -1,5 +1,6 @@
 import { getSetting, setSetting } from "@/lib/admin-auth";
-import { computeMarketplacePriceNgn, roundClean, type MarketplacePricing } from "@/lib/pricing";
+import { marketplacePriceFromCostNgn, roundClean, type MarketplacePricing } from "@/lib/pricing";
+import { listingCostNgn } from "@/lib/bulk-pricing";
 
 /**
  * Per-listing profit overrides for supplier logs, in ₦ added to the supplier's
@@ -40,7 +41,8 @@ export async function setLogProfits(ids: string[], profit: number | null): Promi
  * The customer price (₦) for one listing — the single rule used by the store,
  * the listing page and checkout, so what's shown is what's charged:
  * - manual logs: their admin-set price;
- * - supplier logs with a profit override: supplier cost in ₦ + that profit;
+ * - supplier logs with a profit override: supplier cost in ₦ + that profit
+ *   (the cost at the supplier's own ₦/$ rate when set, so +₦1,000 really is ₦1,000);
  * - everything else: the tiered marketplace pricing.
  */
 export function priceListingNgn(
@@ -51,11 +53,9 @@ export function priceListingNgn(
 ): number {
   const meta = (row.metadata ?? null) as { manual?: unknown; source?: unknown } | null;
   if (meta?.manual === true) return Math.round(parseFloat(row.price));
+  const cost = listingCostNgn(row, rate);
   const profit = profits.get(row.id);
-  if (profit !== undefined) {
-    const baseNgn = (parseFloat(row.supplierPrice) || 0) * rate;
-    return roundClean(baseNgn + profit);
-  }
+  if (profit !== undefined) return roundClean(cost + profit);
   const rule = meta?.source === "accszone" && pricing.accszone ? { ...pricing, ...pricing.accszone } : pricing;
-  return computeMarketplacePriceNgn(parseFloat(row.supplierPrice), rate, rule);
+  return marketplacePriceFromCostNgn(cost, rule);
 }

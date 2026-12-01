@@ -37,10 +37,16 @@ export async function setBulkPricing(next: BulkPricing): Promise<void> {
   ]);
 }
 
-/** What one piece costs us in ₦: the supplier price; 0 for our own uploaded (manual) logs. */
+/**
+ * What one piece costs us in ₦; 0 for our own uploaded (manual) logs. Uses the
+ * cost stored at the supplier's own ₦/$ rate when one is set (lib/supplier-rates.ts),
+ * else the USD price × the site rate.
+ */
 export function listingCostNgn(row: { supplierPrice: string; metadata?: unknown }, rate: number): number {
-  const meta = (row.metadata ?? null) as { manual?: unknown } | null;
+  const meta = (row.metadata ?? null) as { manual?: unknown; costNgn?: unknown } | null;
   if (meta?.manual === true) return 0;
+  const stored = Number(meta?.costNgn);
+  if (meta?.costNgn != null && Number.isFinite(stored) && stored >= 0) return stored;
   return (parseFloat(row.supplierPrice) || 0) * rate;
 }
 

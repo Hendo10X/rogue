@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/spinner";
 import { toast } from "sonner";
+import { SupplierRateField } from "@/components/admin/supplier-rate-field";
 
 interface SupplierRow {
   id: string;
@@ -20,6 +21,9 @@ interface SupplierRow {
   status: string;
   balance: string;
   low?: boolean;
+  /** USD-priced log suppliers: their own ₦/$ rate (null = site rate). */
+  ngnRate?: number | null;
+  siteRate?: number;
 }
 
 // Rows that only show a balance: no listings to hide, nothing to remove.
@@ -290,13 +294,14 @@ export default function AdminSuppliersPage() {
               <TableHead>Slug</TableHead>
               <TableHead>Status</TableHead>
               <TableHead>Balance</TableHead>
+              <TableHead>Their ₦ rate</TableHead>
               <TableHead className="text-right">Actions</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {suppliers.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={5} className="text-muted-foreground py-8">
+                <TableCell colSpan={6} className="text-muted-foreground py-8">
                   No suppliers configured
                 </TableCell>
               </TableRow>
@@ -314,6 +319,18 @@ export default function AdminSuppliersPage() {
                       <span className="ml-2 bg-red-500/15 px-2 py-0.5 text-xs font-medium text-red-400">
                         Low — top up
                       </span>
+                    )}
+                  </TableCell>
+                  <TableCell>
+                    {s.siteRate != null ? (
+                      <SupplierRateField
+                        supplierId={s.id}
+                        ngnRate={s.ngnRate ?? null}
+                        siteRate={s.siteRate}
+                        onSaved={() => fetchSuppliers().then(setSuppliers)}
+                      />
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
                     )}
                   </TableCell>
                   <TableCell className="text-right">
@@ -396,6 +413,17 @@ export default function AdminSuppliersPage() {
                   </p>
                 </div>
               </div>
+              {s.siteRate != null && (
+                <div>
+                  <p className="mb-1 text-muted-foreground text-xs">Their ₦ rate</p>
+                  <SupplierRateField
+                    supplierId={s.id}
+                    ngnRate={s.ngnRate ?? null}
+                    siteRate={s.siteRate}
+                    onSaved={() => fetchSuppliers().then(setSuppliers)}
+                  />
+                </div>
+              )}
               {!BALANCE_ONLY.has(s.slug) && (
                 <div className="flex flex-col gap-2">
                   <Button

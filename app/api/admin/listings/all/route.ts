@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { listingCostNgn } from "@/lib/bulk-pricing";
 
 export const dynamic = "force-dynamic";
 import { cookies } from "next/headers";
@@ -99,7 +100,7 @@ export async function GET(req: NextRequest) {
         categoryName: r.categoryName,
         // What customers pay right now (same rule as the store).
         price: String(priceListingNgn(r, rate, pricing, profits)),
-        costNgn: manual ? null : Math.round((parseFloat(r.supplierPrice) || 0) * rate),
+        costNgn: manual ? null : Math.round(listingCostNgn(r, rate)),
         profit: profits.get(r.id) ?? null,
         manual,
         currency: r.currency,

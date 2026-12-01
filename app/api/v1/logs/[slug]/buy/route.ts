@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { listingCostNgn } from "@/lib/bulk-pricing";
 import { deliveryColumns, formatForListing } from "@/lib/log-fields";
 import { learnLogFormatLater } from "@/lib/log-format-ai";
 import { alertApiOrder } from "@/lib/api-order-alert";
@@ -102,9 +103,7 @@ export async function POST(
     getApiMarkupPercent(),
     getUSDtoNGNRate(),
   ]);
-  const unitPriceNgn = Math.round(
-    applyApiMarkup(parseFloat(list.supplierPrice), apiMarkup) * rate,
-  );
+  const unitPriceNgn = Math.round(applyApiMarkup(listingCostNgn(list, rate), apiMarkup));
   const totalAmount = (unitPriceNgn * quantity).toFixed(2);
 
   const walletRow = await getOrCreateWallet(auth.userId, "NGN");

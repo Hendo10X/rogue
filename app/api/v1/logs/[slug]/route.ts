@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { listingCostNgn } from "@/lib/bulk-pricing";
 import { db } from "@/db/drizzle";
 import { listing, supplier } from "@/db/schema";
 import { eq } from "drizzle-orm";
@@ -47,7 +48,7 @@ export async function GET(
     getApiMarkupPercent(),
     getUSDtoNGNRate(),
   ]);
-  const priceNgn = Math.round(applyApiMarkup(parseFloat(row.supplierPrice), apiMarkup) * rate);
+  const priceNgn = Math.round(applyApiMarkup(listingCostNgn(row, rate), apiMarkup));
 
   return NextResponse.json({
     data: {

@@ -3,7 +3,8 @@ import { db } from "@/db/drizzle";
 import { listing, supplier } from "@/db/schema";
 import { eq, and, sql, desc } from "drizzle-orm";
 import { getUSDtoNGNRate } from "@/lib/currency";
-import { getMarketplacePricing, capSupplierUsd } from "@/lib/pricing";
+import { getMarketplacePricing, capCostNgn } from "@/lib/pricing";
+import { listingCostSql } from "@/lib/supplier-rates";
 import { getLogProfits, priceListingNgn } from "@/lib/log-profit";
 import { bulkUnitPrice, getBulkPricing, listingCostNgn } from "@/lib/bulk-pricing";
 import { autoSyncIfStale } from "@/lib/suppliers/auto-sync";
@@ -30,10 +31,12 @@ export async function GET(req: NextRequest) {
     getUSDtoNGNRate(),
   ]);
 
-  // Convert NGN price filters to approximate USD supplier-price bounds.
-  // Lower bound uses the flat-fee tier, upper bound the percentage tier.
-  const minUsd = Math.max(0, (minPrice - pricing.flatFeeNaira) / rate);
-  const maxUsd = maxPrice / (1 + pricing.percent / 100) / rate;
+  // Convert NGN price filters to approximate ₦ cost bounds (cost at the
+  // supplier's own rate, lib/supplier-rates.ts). Lower bound uses the
+  // flat-fee tier, upper bound the percentage tier.
+  const minCost = Math.max(0, minPrice - pricing.flatFeeNaira);
+  const maxCost = maxPrice / (1 + pricing.percent / 100);
+  const costSql = listingCostSql(rate);
 
   const isManualSql = sql`(${listing.metadata} ->> 'manual' = 'true')`;
 
@@ -44,19 +47,19 @@ export async function GET(req: NextRequest) {
 
   // Apply price range filter (manual listings carry their own NGN price, so
   // their synthetic supplier price isn't meaningful for the upper bound).
-  baseConditions.push(sql`${listing.supplierPrice} >= ${minUsd}`);
+  baseConditions.push(sql`(${isManualSql} OR ${costSql} >= ${minCost})`);
   baseConditions.push(
-    sql`(${isManualSql} OR ${listing.supplierPrice} <= ${maxUsd})`,
+    sql`(${isManualSql} OR ${costSql} <= ${maxCost})`,
   );
 
   // Hard price cap, AcctShop only: hide AcctShop logs that would still price
   // above the cap ("no log of 500k"). AccsZone and every other supplier, and
   // manual (admin-priced) logs, are never hidden by it, so e.g. an ₦80k
   // AccsZone TikTok account stays buyable.
-  const capUsd = capSupplierUsd(rate, pricing);
-  if (capUsd != null) {
+  const capCost = capCostNgn(pricing);
+  if (capCost != null) {
     baseConditions.push(
-      sql`(${isManualSql} OR ${supplier.slug} <> 'acctshop' OR ${listing.supplierPrice} <= ${capUsd})`,
+      sql`(${isManualSql} OR ${supplier.slug} <> 'acctshop' OR ${costSql} <= ${capCost})`,
     );
   }
 
