@@ -5,7 +5,7 @@ import { fetchSupplierProducts } from "./adapter";
 import { isAccszone } from "./accszone";
 import { getUSDtoNGNRate } from "../currency";
 import { getMarketplacePricing, marketplacePriceFromCostNgn } from "../pricing";
-import { getSupplierRate } from "../supplier-rates";
+import { getSupplierRate, refreshAutoRate } from "../supplier-rates";
 import type { SupplierProduct } from "./types";
 
 export function inferPlatform(categoryName: string, productName: string): string {
@@ -79,6 +79,10 @@ export async function syncListingsForSupplier(supplierId: string) {
   if (data.status !== "success" || !Array.isArray(data.categories)) {
     throw new Error("Invalid supplier response");
   }
+
+  // Shop-clone suppliers (AcctShop, ShopViaClone) show their own ₦/$ rate on
+  // their storefront: read it (hourly at most) so costs match what they charge.
+  if (!isAccszone(sup.apiUrl)) await refreshAutoRate(sup.slug, sup.apiUrl);
 
   const [pricing, rate, ownRate] = await Promise.all([
     getMarketplacePricing(),

@@ -23,6 +23,9 @@ interface SupplierRow {
   low?: boolean;
   /** USD-priced log suppliers: their own ₦/$ rate (null = site rate). */
   ngnRate?: number | null;
+  /** Read automatically from the supplier's storefront at each sync. */
+  autoRate?: number | null;
+  autoCheckedAt?: string | null;
   siteRate?: number;
 }
 
@@ -326,6 +329,8 @@ export default function AdminSuppliersPage() {
                       <SupplierRateField
                         supplierId={s.id}
                         ngnRate={s.ngnRate ?? null}
+                        autoRate={s.autoRate ?? null}
+                        autoCheckedAt={s.autoCheckedAt ?? null}
                         siteRate={s.siteRate}
                         onSaved={() => fetchSuppliers().then(setSuppliers)}
                       />
@@ -419,6 +424,8 @@ export default function AdminSuppliersPage() {
                   <SupplierRateField
                     supplierId={s.id}
                     ngnRate={s.ngnRate ?? null}
+                    autoRate={s.autoRate ?? null}
+                    autoCheckedAt={s.autoCheckedAt ?? null}
                     siteRate={s.siteRate}
                     onSaved={() => fetchSuppliers().then(setSuppliers)}
                   />
