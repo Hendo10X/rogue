@@ -32,6 +32,7 @@ export async function alertApiOrder(params: {
       userName: buyer?.name ?? "?",
       userEmail: buyer?.email ?? "?",
       via: `API · ${key?.name ?? "key"}`,
+      api: true,
     });
   } catch (err) {
     console.error("[API order alert] failed", err);

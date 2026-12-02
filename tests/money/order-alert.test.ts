@@ -50,6 +50,8 @@ async function main() {
   check("quantity 1 isn't shown", one.startsWith("✅ <b>₦500</b> · Boosting\n"), one);
   const manual = adminOrderText({ orderType: "marketplace", product: "IG aged", quantity: 1, amount: "1000", currency: "NGN", userName: "A", userEmail: "a@x.com", needsDelivery: true });
   check("manual log says to deliver it", manual.endsWith("📦 Deliver it on Ozymandias → Orders"), manual);
+  const api = adminOrderText({ orderType: "boosting", serviceName: "IG likes", quantity: 1000, amount: "1600", currency: "NGN", userName: "A", userEmail: "a@x.com", via: "API · Panel", api: true });
+  check("API order starts with the orange mark", api.startsWith("🟠 <b>₦1,600</b> · Boosting × 1,000") && api.endsWith("a@x.com · API · Panel"), api);
   const long = adminOrderText({ orderType: "marketplace", product: "x".repeat(300), amount: "1", currency: "NGN", userName: "A", userEmail: "a@x.com" });
   check("very long titles are cut short", long.split("\n")[1].length <= 120, long.split("\n")[1].length);
 
