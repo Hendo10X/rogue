@@ -47,6 +47,19 @@ interface OrderRow {
   externalStatus?: string | null;
   /** Boosting only: delivered share, 0–100. */
   progress?: number;
+  /** Bought through the public Rogue API, not the website. */
+  viaApi?: boolean;
+}
+
+/** Orange check marking an order bought through the Rogue API. */
+function ApiMark({ order }: { order: OrderRow }) {
+  if (!order.viaApi) return null;
+  return (
+    <span title="API order" className="ml-1.5 inline-flex items-center gap-0.5 align-middle text-xs font-medium text-orange-400">
+      <HugeiconsIcon icon={CheckmarkBadge01Icon} className="size-3.5" aria-hidden />
+      API
+    </span>
+  );
 }
 
 /** Boosting orders that failed and still owe the customer a refund. */
@@ -272,7 +285,10 @@ export default function AdminOrdersPage() {
             ) : (
               shown.map((o) => (
                 <TableRow key={`${o.type}-${o.id}`} >
-                  <TableCell className="capitalize">{o.type}</TableCell>
+                  <TableCell>
+                    <span className="capitalize">{o.type}</span>
+                    <ApiMark order={o} />
+                  </TableCell>
                   <TableCell className="font-mono text-xs">{o.id.slice(0, 8)}</TableCell>
                   <TableCell>{o.userEmail ?? "—"}</TableCell>
                   <TableCell className="max-w-[200px] truncate">
@@ -329,6 +345,7 @@ export default function AdminOrdersPage() {
                   <p className="font-medium truncate max-w-[200px]">
                     {o.type === "marketplace" ? o.title ?? "—" : o.serviceName ?? o.link ?? "—"}
                   </p>
+                  <ApiMark order={o} />
                   <p className="text-sm text-muted-foreground">{o.userEmail ?? "—"}</p>
                   <BoostingProgress order={o} />
                 </div>

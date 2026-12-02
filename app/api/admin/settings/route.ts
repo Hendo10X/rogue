@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 import { cookies } from "next/headers";
 import { verifyAdminSession, getSetting, setSetting } from "@/lib/admin-auth";
 import { MARKETPLACE_PRICING_DEFAULTS } from "@/lib/pricing";
+import { API_MARKUP_KEY, getApiMarkupPercent } from "@/lib/api-auth";
 
 async function requireAdmin() {
   const cookieStore = await cookies();
@@ -62,6 +63,9 @@ export async function GET() {
       priceCapNaira: numOr(mpPriceCap, MARKETPLACE_PRICING_DEFAULTS.priceCapNaira),
     },
     apiMarkupPercent: numOr(apiMarkup, 30),
+    // Boosting and logs API % (each falls back to the old single markup until set).
+    apiMarkupBoostingPercent: await getApiMarkupPercent("boosting"),
+    apiMarkupLogsPercent: await getApiMarkupPercent("logs"),
     supplierLowBalanceThreshold: numOr(lowBalance, 30000),
   });
 }
@@ -94,6 +98,8 @@ export async function POST(req: NextRequest) {
       priceCapNaira?: number;
     };
     apiMarkupPercent?: number;
+    apiMarkupBoostingPercent?: number;
+    apiMarkupLogsPercent?: number;
     supplierLowBalanceThreshold?: number;
   };
   try {
@@ -144,6 +150,12 @@ export async function POST(req: NextRequest) {
     body.apiMarkupPercent <= 1000
   ) {
     await setSetting("api_markup_percent", String(body.apiMarkupPercent));
+  }
+  for (const [field, product] of [["apiMarkupBoostingPercent", "boosting"], ["apiMarkupLogsPercent", "logs"]] as const) {
+    const v = body[field];
+    if (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1000) {
+      await setSetting(API_MARKUP_KEY[product], String(v));
+    }
   }
 
   if (

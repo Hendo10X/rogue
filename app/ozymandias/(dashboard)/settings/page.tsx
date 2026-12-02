@@ -54,7 +54,8 @@ export default function AdminSettingsPage() {
   const [threshold, setThreshold] = useState("9000");
   const [percent, setPercent] = useState("20");
   const [priceCap, setPriceCap] = useState("500000");
-  const [apiMarkup, setApiMarkup] = useState("30");
+  const [apiMarkupBoosting, setApiMarkupBoosting] = useState("30");
+  const [apiMarkupLogs, setApiMarkupLogs] = useState("30");
   const [lowBalance, setLowBalance] = useState("30000");
   const [actionPin, setActionPin] = useState("");
   const [hasActionPin, setHasActionPin] = useState(false);
@@ -76,7 +77,8 @@ export default function AdminSettingsPage() {
             setPercent(String(data.pricing.percent ?? 20));
             setPriceCap(String(data.pricing.priceCapNaira ?? 500000));
           }
-          setApiMarkup(String(data.apiMarkupPercent ?? 30));
+          setApiMarkupBoosting(String(data.apiMarkupBoostingPercent ?? data.apiMarkupPercent ?? 30));
+          setApiMarkupLogs(String(data.apiMarkupLogsPercent ?? data.apiMarkupPercent ?? 30));
           setLowBalance(String(data.supplierLowBalanceThreshold ?? 30000));
           if (data.announcement) setAnnouncement(data.announcement);
           if (data.boostingAnnouncement) setBoostingAnnouncement(data.boostingAnnouncement);
@@ -116,7 +118,8 @@ export default function AdminSettingsPage() {
             percent: Number(percent) || 0,
             priceCapNaira: Number(priceCap) || 0,
           },
-          apiMarkupPercent: Math.max(0, Number(apiMarkup) || 0),
+          apiMarkupBoostingPercent: Math.max(0, Number(apiMarkupBoosting) || 0),
+          apiMarkupLogsPercent: Math.max(0, Number(apiMarkupLogs) || 0),
           supplierLowBalanceThreshold: Math.max(0, Number(lowBalance) || 0),
         }),
       });
@@ -359,8 +362,9 @@ export default function AdminSettingsPage() {
           <h2 className="text-sm font-semibold tracking-[-0.01em]">Rogue API — Reseller Markup</h2>
           <p className="text-sm text-muted-foreground">
             Your profit % added on top of the supplier&apos;s cost for orders
-            placed through the public Rogue API. e.g. 30 means API users pay
-            supplier cost + 30%. Because it&apos;s a markup over cost (not a
+            placed through the public Rogue API, set separately for boosting
+            and for account logs. e.g. 30 means API users pay supplier cost +
+            30%. Because it&apos;s a markup over cost (not a
             discount off the website price), you can never sell below cost and
             lose money.
           </p>
@@ -369,14 +373,25 @@ export default function AdminSettingsPage() {
           <FieldSet>
             <FieldGroup>
               <Field>
-                <FieldLabel htmlFor="apiMarkup">API reseller markup (%)</FieldLabel>
+                <FieldLabel htmlFor="apiMarkupBoosting">Boosting API markup (%)</FieldLabel>
                 <Input
-                  id="apiMarkup"
+                  id="apiMarkupBoosting"
                   type="number"
                   min={0}
                   step={1}
-                  value={apiMarkup}
-                  onChange={(e) => setApiMarkup(e.target.value)}
+                  value={apiMarkupBoosting}
+                  onChange={(e) => setApiMarkupBoosting(e.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="apiMarkupLogs">Account logs API markup (%)</FieldLabel>
+                <Input
+                  id="apiMarkupLogs"
+                  type="number"
+                  min={0}
+                  step={1}
+                  value={apiMarkupLogs}
+                  onChange={(e) => setApiMarkupLogs(e.target.value)}
                 />
               </Field>
             </FieldGroup>

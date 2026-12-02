@@ -81,11 +81,24 @@ export async function authenticateApiRequest(
  * price), the reseller price is ALWAYS above supplier cost — you can never
  * accidentally sell at a loss. Default 30%.
  */
-export async function getApiMarkupPercent(): Promise<number> {
-  const val = await getSetting("api_markup_percent");
+export async function getApiMarkupPercent(product?: ApiProduct): Promise<number> {
+  const legacy = pct(await getSetting("api_markup_percent")) ?? 30;
+  if (!product) return legacy;
+  // Boosting and logs each have their own % (Settings → Rogue API); until one
+  // is set it uses the old single markup, so nothing changes on upgrade.
+  return pct(await getSetting(API_MARKUP_KEY[product])) ?? legacy;
+}
+
+/** What the API sells: boosting services, or account logs. */
+export type ApiProduct = "logs" | "boosting";
+export const API_MARKUP_KEY: Record<ApiProduct, string> = {
+  logs: "api_markup_logs_percent",
+  boosting: "api_markup_boosting_percent",
+};
+
+function pct(val: string | null): number | null {
   const n = val ? parseFloat(val) : NaN;
-  if (!Number.isFinite(n) || n < 0) return 30;
-  return n;
+  return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
 /** Reseller price = supplier cost + markup%. Never below cost. */

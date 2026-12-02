@@ -38,7 +38,7 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const [logRows, boostingRows, currentMarkup] = await Promise.all([
+  const [logRows, boostingRows, currentMarkup, currentLogsMarkup] = await Promise.all([
     db
       .select({
         id: order.id,
@@ -73,7 +73,8 @@ export async function GET() {
       .innerJoin(apiKey, eq(boostingOrder.apiKeyId, apiKey.id))
       .leftJoin(user, eq(apiKey.userId, user.id))
       .where(isNotNull(boostingOrder.apiKeyId)),
-    getApiMarkupPercent(),
+    getApiMarkupPercent("boosting"),
+    getApiMarkupPercent("logs"),
   ]);
 
   // API orders placed before key-attribution tracking existed. Surfaced so the
@@ -179,7 +180,9 @@ export async function GET() {
     .sort((a, b) => b.totalRevenue - a.totalRevenue);
 
   return NextResponse.json({
+    // Boosting (kept under the old name) and logs each have their own %.
     currentApiMarkupPercent: currentMarkup,
+    currentApiLogsMarkupPercent: currentLogsMarkup,
     totals: {
       logs: {
         count: totals.logs.count,
