@@ -136,6 +136,8 @@ interface AdminOrderNotifyParams {
   via?: string;
   /** A manual listing the admin has to deliver by hand. */
   needsDelivery?: boolean;
+  /** Bought through the Rogue API: the alert starts with 🟠 instead of ✅ so it stands out. */
+  api?: boolean;
 }
 
 const ORDER_TYPE_LABEL: Record<AdminOrderNotifyParams["orderType"], string> = {
@@ -151,7 +153,7 @@ export function adminOrderText(p: AdminOrderNotifyParams): string {
   const what = (p.product ?? (p.orderType === "marketplace" ? p.platform : p.serviceName) ?? "").trim();
   const qty = p.quantity && p.quantity > 1 ? ` × ${p.quantity.toLocaleString("en-NG")}` : "";
   return [
-    `✅ <b>${escapeHtml(amount)}</b> · ${ORDER_TYPE_LABEL[p.orderType]}${qty}`,
+    `${p.api ? "🟠" : "✅"} <b>${escapeHtml(amount)}</b> · ${ORDER_TYPE_LABEL[p.orderType]}${qty}`,
     ...(what ? [escapeHtml(what.length > 120 ? `${what.slice(0, 117)}…` : what)] : []),
     `${escapeHtml(p.userName)} · ${escapeHtml(p.userEmail)}${p.via ? ` · ${escapeHtml(p.via)}` : ""}`,
     ...(p.needsDelivery ? ["📦 Deliver it on Ozymandias → Orders"] : []),
