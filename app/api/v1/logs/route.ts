@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   const offset = (page - 1) * limit;
 
   const [apiMarkup, rate] = await Promise.all([
-    getApiMarkupPercent(),
+    getApiMarkupPercent("logs"),
     getUSDtoNGNRate(),
   ]);
 

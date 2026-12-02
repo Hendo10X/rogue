@@ -85,7 +85,7 @@ export async function POST(req: NextRequest) {
   const max = parseInt(service.max, 10) || 10000;
   const qty = Math.max(min, Math.min(max, quantity));
 
-  const apiMarkup = await getApiMarkupPercent();
+  const apiMarkup = await getApiMarkupPercent("boosting");
 
   // Supplier rates are already in NGN per 1000 and represent supplier cost.
   // Reseller price = supplier cost + API markup% (always above cost).

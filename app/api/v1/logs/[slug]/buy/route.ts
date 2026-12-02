@@ -100,7 +100,7 @@ export async function POST(
   }
 
   const [apiMarkup, rate] = await Promise.all([
-    getApiMarkupPercent(),
+    getApiMarkupPercent("logs"),
     getUSDtoNGNRate(),
   ]);
   const unitPriceNgn = Math.round(applyApiMarkup(listingCostNgn(list, rate), apiMarkup));

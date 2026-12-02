@@ -45,7 +45,7 @@ export async function GET(
 
   const isManual = !!(row.metadata && (row.metadata as any).manual === true);
   const [apiMarkup, rate] = await Promise.all([
-    getApiMarkupPercent(),
+    getApiMarkupPercent("logs"),
     getUSDtoNGNRate(),
   ]);
   const priceNgn = Math.round(applyApiMarkup(listingCostNgn(row, rate), apiMarkup));

@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     const [services, markupNaira, apiMarkup] = await Promise.all([
       fetchServices(),
       getMarkupNaira("boosting"),
-      getApiMarkupPercent(),
+      getApiMarkupPercent("boosting"),
     ]);
 
     let items = services.map((s) => {

@@ -31,6 +31,7 @@ interface SiteRow {
 
 interface Analytics {
   currentApiMarkupPercent: number;
+  currentApiLogsMarkupPercent?: number;
   totals: {
     logs: { count: number; revenue: number };
     boosting: { count: number; revenue: number };
@@ -119,7 +120,9 @@ export default function ApiAnalyticsPage() {
           </CardHeader>
           <CardContent>
             <p className="text-2xl font-semibold">
-              {data.currentApiMarkupPercent}%
+              {data.currentApiMarkupPercent}% <span className="text-sm font-normal text-muted-foreground">boosting</span>
+              {" · "}
+              {data.currentApiLogsMarkupPercent ?? data.currentApiMarkupPercent}% <span className="text-sm font-normal text-muted-foreground">logs</span>
             </p>
             <p className="text-sm text-muted-foreground">
               Applied live to every new API order

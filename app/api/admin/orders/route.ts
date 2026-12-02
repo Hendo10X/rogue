@@ -7,7 +7,7 @@ import { order, listing, supplier, user, boostingOrder, proxyOrder, otpOrder } f
 import { appLabel } from "@/lib/otp/labels";
 import { countryLabel } from "@/lib/otp/catalog";
 import { boostingProgress, refreshOpenBoostingOrders } from "@/lib/boosting/refresh";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, sql } from "drizzle-orm";
 import { verifyAdminSession } from "@/lib/admin-auth";
 
 async function requireAdmin() {
@@ -39,6 +39,8 @@ export async function GET() {
         createdAt: order.createdAt,
         title: listing.title,
         supplierName: supplier.name,
+        // Bought through the public Rogue API (key attached, or older orders tagged via=api).
+        viaApi: sql<boolean>`(${order.apiKeyId} IS NOT NULL OR (${order.metadata} ->> 'via') = 'api')`,
       })
       .from(order)
       .innerJoin(listing, eq(order.listingId, listing.id))
@@ -59,6 +61,7 @@ export async function GET() {
         externalStatus: boostingOrder.externalStatus,
         remains: boostingOrder.remains,
         createdAt: boostingOrder.createdAt,
+        viaApi: sql<boolean>`(${boostingOrder.apiKeyId} IS NOT NULL)`,
       })
       .from(boostingOrder)
       .orderBy(desc(boostingOrder.createdAt))
