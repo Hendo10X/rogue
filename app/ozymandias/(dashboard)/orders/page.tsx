@@ -49,6 +49,18 @@ interface OrderRow {
   progress?: number;
   /** Bought through the public Rogue API, not the website. */
   viaApi?: boolean;
+  /** Failed log orders: the supplier's reason (e.g. "Insufficient balance"). */
+  failReason?: string | null;
+}
+
+/** The supplier's reason under a failed order, e.g. AcctShop "Insufficient balance". */
+function FailReason({ order }: { order: OrderRow }) {
+  if (order.status !== "failed" || !order.failReason) return null;
+  return (
+    <p title={order.failReason} className="mt-0.5 truncate text-xs text-red-400">
+      Supplier: {order.failReason}
+    </p>
+  );
 }
 
 /** Orange check marking an order bought through the Rogue API. */
@@ -294,6 +306,7 @@ export default function AdminOrdersPage() {
                   <TableCell className="max-w-[200px] truncate">
                     {o.type === "marketplace" ? o.title ?? "—" : o.serviceName ?? o.link ?? "—"}
                     <BoostingProgress order={o} />
+                    <FailReason order={o} />
                   </TableCell>
                   <TableCell>
                     <StatusBadge status={o.status} />
@@ -348,6 +361,7 @@ export default function AdminOrdersPage() {
                   <ApiMark order={o} />
                   <p className="text-sm text-muted-foreground">{o.userEmail ?? "—"}</p>
                   <BoostingProgress order={o} />
+                  <FailReason order={o} />
                 </div>
                 <StatusBadge status={o.status} />
               </div>

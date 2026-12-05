@@ -41,6 +41,8 @@ export async function GET() {
         supplierName: supplier.name,
         // Bought through the public Rogue API (key attached, or older orders tagged via=api).
         viaApi: sql<boolean>`(${order.apiKeyId} IS NOT NULL OR (${order.metadata} ->> 'via') = 'api')`,
+        // Why the supplier rejected it (saved by the API buy route), so a failed order isn't a mystery.
+        failReason: sql<string | null>`(${order.metadata} ->> 'error')`,
       })
       .from(order)
       .innerJoin(listing, eq(order.listingId, listing.id))
