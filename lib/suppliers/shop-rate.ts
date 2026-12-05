@@ -33,19 +33,29 @@ export function parsePrices(html: string): number[] {
 
 /**
  * The rate both lists agree on: the median NGN/USD ratio, and only when at
- * least 3 products were compared and 90% of them are within 1% of it.
+ * least 3 products were compared and 90% of them agree with it.
+ *
+ * The shop rounds the $ price to the cent and the ₦ price to the naira, so a
+ * $0.01 log shown as "N22" could really be anything from $0.005 to $0.015:
+ * its ratio says little. The median comes from products of $1 or more (exact
+ * to 0.5%), and each product only has to agree within 1% plus its own
+ * rounding (live AcctShop, 2026-12: 82 of 109 at exactly 1,550, the rest
+ * cheap logs anywhere from 1,300 to 2,200).
  */
 export function rateFromPrices(usd: number[], ngn: number[]): number | null {
   if (usd.length < 3 || usd.length !== ngn.length) return null;
-  const ratios = usd
-    .map((u, i) => (u > 0 && ngn[i] > 0 ? ngn[i] / u : NaN))
-    .filter((r) => Number.isFinite(r))
-    .sort((a, b) => a - b);
-  if (ratios.length < 3) return null;
-  const median = ratios[Math.floor(ratios.length / 2)];
-  const agree = ratios.filter((r) => Math.abs(r - median) / median <= 0.01).length;
-  if (agree / ratios.length < 0.9) return null;
-  return Math.round(median * 100) / 100;
+  const pairs = usd
+    .map((u, i) => ({ u, n: ngn[i], r: ngn[i] / u }))
+    .filter((p) => p.u > 0 && p.n > 0 && Number.isFinite(p.r));
+  if (pairs.length < 3) return null;
+  const precise = pairs.filter((p) => p.u >= 1);
+  const pool = (precise.length >= 3 ? precise : pairs).map((p) => p.r).sort((a, b) => a - b);
+  const median = pool[Math.floor(pool.length / 2)];
+  const slack = (p: { u: number; n: number }) => 0.01 + 0.005 / p.u + 0.5 / p.n;
+  const agree = pairs.filter((p) => Math.abs(p.r - median) / median <= slack(p)).length;
+  if (agree / pairs.length < 0.9) return null;
+  // Whole naira: anything finer is rounding noise from the shop's prices.
+  return Math.round(median);
 }
 
 async function get(url: string, cookie?: string): Promise<string> {
