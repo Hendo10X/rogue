@@ -52,6 +52,14 @@ async function main() {
   check("no rate when lists differ in length", rateFromPrices([3, 2, 2.24], [4650, 3100]) === null);
   check("no rate when prices disagree", rateFromPrices([3, 2, 2, 2], [4650, 2000, 5000, 3100]) === null);
   check("no rate from too few products", rateFromPrices([3, 2], [4650, 3100]) === null);
+  // Live AcctShop shape: cent-rounded cheap logs ($0.01 → N22, $0.03 → N39) next to exact ones.
+  const cheapU = [0.01, 0.01, 0.02, 0.02, 0.03, 0.05, 0.07, 0.09, 0.14, 0.16, 0.18];
+  const cheapN = [22, 22, 30, 37, 39, 74, 107, 143, 213, 243, 282];
+  const exactU = Array.from({ length: 40 }, (_, i) => 1 + i * 0.25);
+  const liveU = [...exactU, ...cheapU];
+  const liveN = [...exactU.map((u) => Math.round(u * 1550)), ...cheapN];
+  check("cent rounding on cheap logs doesn't spoil the rate (the 109/109 failure)", rateFromPrices(liveU, liveN) === 1550, rateFromPrices(liveU, liveN));
+  check("a real mismatch on $1+ products still refuses", rateFromPrices([3, 2, 4, 5], [4650, 4000, 6200, 9000]) === null);
 
   const { pushSchema } = await import("drizzle-kit/api");
   const { apply } = await pushSchema(schemaModule as Record<string, unknown>, db as never);
