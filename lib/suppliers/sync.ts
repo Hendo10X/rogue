@@ -1,3 +1,4 @@
+import { isRecentlyGone } from "./gone";
 import { db } from "@/db/drizzle";
 import { supplier, listing } from "@/db/schema";
 import { eq, and, notInArray } from "drizzle-orm";
@@ -156,6 +157,8 @@ export async function syncListingsForSupplier(supplierId: string) {
     if (existing) {
       const prevMeta = (existing.metadata as Record<string, unknown> | null) ?? {};
       const isHidden = prevMeta.hidden === true;
+      // The supplier refused to sell this recently, whatever its feed says.
+      const isGone = isRecentlyGone(prevMeta);
       // A title the admin renamed is kept; the supplier's name doesn't overwrite it.
       const titleLocked = prevMeta.titleLocked === true;
       // Reactivate when restocked; if still out of stock, leave the current
@@ -171,12 +174,13 @@ export async function syncListingsForSupplier(supplierId: string) {
           metadata: {
             ...payload.metadata,
             ...(isHidden ? { hidden: true } : {}),
+            ...(isGone ? { supplierGoneAt: prevMeta.supplierGoneAt } : {}),
             ...(titleLocked ? { titleLocked: true } : {}),
             // The log format AI learned for this listing (lib/log-format-ai.ts).
             ...(prevMeta.logFormat ? { logFormat: prevMeta.logFormat } : {}),
             ...(prevMeta.logFormatTriedAt ? { logFormatTriedAt: prevMeta.logFormatTriedAt } : {}),
           },
-          ...(stockVal > 0 && !isHidden ? { status: "active" as const } : {}),
+          ...(stockVal > 0 && !isHidden && !isGone ? { status: "active" as const } : {}),
           updatedAt: new Date(),
         })
         .where(eq(listing.id, existing.id));

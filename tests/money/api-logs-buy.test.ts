@@ -15,6 +15,7 @@ function check(name: string, cond: boolean, detail?: unknown) {
 
 const SITE_RATE = 1370.89;
 const buys: string[] = [];
+let supplierStatus = 200;
 let supplierAnswer: Record<string, unknown> = { status: "success", trans_id: "T1", data: ["user1|pass1"] };
 globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   const url = String(input);
@@ -27,7 +28,7 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   }
   if (url.includes("acctshop.test/api/buy_product")) {
     buys.push(String(init?.body ?? ""));
-    return new Response(JSON.stringify(supplierAnswer));
+    return new Response(JSON.stringify(supplierAnswer), { status: supplierStatus });
   }
   return new Response("not mocked", { status: 500 });
 }) as typeof fetch;
@@ -104,6 +105,45 @@ async function main() {
   check("admin sees the supplier's reason", shown?.failReason === "Insufficient balance", shown);
   const [l] = await db.select().from(listing).where(eq(listing.slug, slug));
   check("listing still active", l.status === "active", l.status);
+
+  console.log("\n6. A bare 404 (wrong supplier address?) doesn't hide anything");
+  supplierStatus = 404;
+  supplierAnswer = { status: "error", msg: "Not Found" };
+  await purchase();
+  const row = async () => (await db.select().from(listing).where(eq(listing.slug, slug)))[0];
+  check("listing still active", (await row()).status === "active");
+
+  console.log("\n7. The supplier says the product is gone: refunded, hidden, and not for sale");
+  supplierAnswer = { status: "error", msg: "S\u1ea3n ph\u1ea9m kh\u00f4ng t\u1ed3n t\u1ea1i" };
+  const bal = async () => Number((await db.select().from(wallet).where(eq(wallet.id, "w1")))[0].balance);
+  const start = await bal();
+  const b7 = await purchase();
+  check("502 and refunded", b7.status === 502 && (await bal()) === start, b7);
+  check("listing hidden", (await row()).status === "inactive");
+  const sent = buys.length;
+  const again = await purchase();
+  check("second try is refused before charging", again.status === 400 && buys.length === sent && (await bal()) === start, again);
+  const { purchaseListing } = await import("@/lib/marketplace-purchase");
+  const site = await purchaseListing("u1", { listingSlug: slug, quantity: 1 });
+  check("website refuses it too", site.status === 400 && buys.length === sent && (await bal()) === start, site.status);
+  await syncListingsForSupplier("s-acct");
+  check("sync (feed still shows stock) doesn't bring it back", (await row()).status === "inactive");
+
+  console.log("\n8. The website path hides it as well");
+  await db.update(listing).set({ status: "active" }).where(eq(listing.slug, slug));
+  await syncListingsForSupplier("s-acct");
+  check("an admin putting it back survives the sync", (await row()).status === "active");
+  const site2 = await purchaseListing("u1", { listingSlug: slug, quantity: 1 });
+  check("refunded and hidden", site2.status === 502 && (await bal()) === start && (await row()).status === "inactive", site2.status);
+
+  console.log("\n9. A day later the sync gives it another chance");
+  await db.update(listing).set({ metadata: { supplierGoneAt: new Date(Date.now() - 25 * 3600_000).toISOString() } }).where(eq(listing.slug, slug));
+  await syncListingsForSupplier("s-acct");
+  check("active again", (await row()).status === "active");
+
+  const { adminSupplierError } = await import("@/lib/suppliers/errors");
+  check("admin wording is short", adminSupplierError(`Supplier HTTP 404: ${JSON.stringify(supplierAnswer)}`) === "Product no longer available");
+  check("other reasons are kept", adminSupplierError("Insufficient balance") === "Insufficient balance");
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

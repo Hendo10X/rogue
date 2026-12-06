@@ -32,6 +32,8 @@ import {
   alertSupplierInsufficientBalance,
   isInsufficientBalanceError,
 } from "@/lib/suppliers/balance-alert";
+import { isProductGoneError } from "@/lib/suppliers/errors";
+import { hideGoneListing } from "@/lib/suppliers/gone";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -69,6 +71,7 @@ export async function POST(
       title: listing.title,
       supplierPrice: listing.supplierPrice,
       stock: listing.stock,
+      status: listing.status,
       platform: listing.platform,
       metadata: listing.metadata,
       description: listing.description,
@@ -86,6 +89,7 @@ export async function POST(
       "This log requires manual delivery and cannot be bought via the API.",
     );
   }
+  if (list.status !== "active") return ApiErrors.badRequest("This log is no longer available.");
   if (list.stock < quantity) return ApiErrors.badRequest("Insufficient stock");
 
   const [sup] = await db
@@ -261,6 +265,7 @@ export async function POST(
     } catch {
       /* best effort */
     }
+    if (isProductGoneError(msg)) await hideGoneListing(list.id);
     // The supplier saying "insufficient balance" means EVERY order will now
     // fail until the admin tops up — tell them immediately (rate-limited).
     if (isInsufficientBalanceError(msg)) {

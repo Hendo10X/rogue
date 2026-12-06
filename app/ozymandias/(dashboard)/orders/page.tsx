@@ -29,6 +29,7 @@ import { CheckmarkBadge01Icon, Loading03Icon, Refresh01Icon, Search01Icon } from
 import { StatCard, StatGrid } from "@/components/page-header";
 import { Input } from "@/components/ui/input";
 import { Segmented } from "@/components/ui/segmented";
+import { adminSupplierError } from "@/lib/suppliers/errors";
 
 interface OrderRow {
   id: string;
@@ -57,8 +58,8 @@ interface OrderRow {
 function FailReason({ order }: { order: OrderRow }) {
   if (order.status !== "failed" || !order.failReason) return null;
   return (
-    <p title={order.failReason} className="mt-0.5 truncate text-xs text-red-400">
-      Supplier: {order.failReason}
+    <p title={order.failReason} className="mt-0.5 line-clamp-2 whitespace-normal text-xs text-red-400 [overflow-wrap:anywhere]">
+      Supplier: {adminSupplierError(order.failReason)}
     </p>
   );
 }
@@ -353,8 +354,8 @@ export default function AdminOrdersPage() {
         ) : (
           shown.map((o) => (
             <div key={`${o.type}-${o.id}`} className="space-y-3 surface rounded-2xl p-4">
-              <div className="flex items-start justify-between">
-                <div>
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
                   <p className="font-medium truncate max-w-[200px]">
                     {o.type === "marketplace" ? o.title ?? "—" : o.serviceName ?? o.link ?? "—"}
                   </p>

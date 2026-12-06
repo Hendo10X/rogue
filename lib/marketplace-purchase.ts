@@ -29,6 +29,8 @@ import {
   alertSupplierInsufficientBalance,
   isInsufficientBalanceError,
 } from "@/lib/suppliers/balance-alert";
+import { isProductGoneError } from "@/lib/suppliers/errors";
+import { hideGoneListing } from "@/lib/suppliers/gone";
 
 export type PurchaseBody = { listingSlug: string; quantity: number; coupon?: string };
 
@@ -49,6 +51,7 @@ export async function purchaseListing(userId: string, body: PurchaseBody): Promi
       price: listing.price,
       supplierPrice: listing.supplierPrice,
       stock: listing.stock,
+      status: listing.status,
       platform: listing.platform,
       metadata: listing.metadata,
       description: listing.description,
@@ -62,6 +65,14 @@ export async function purchaseListing(userId: string, body: PurchaseBody): Promi
   }
   // How this listing's logs are laid out, so deliveries show labelled fields.
   const logFormat = formatForListing(list.metadata, list.description);
+
+  // A hidden log can still be reached from an open page or an old link.
+  if (list.status !== "active") {
+    return NextResponse.json(
+      { error: "This log is no longer available." },
+      { status: 400 }
+    );
+  }
 
   if (list.stock < quantity) {
     return NextResponse.json(
@@ -421,6 +432,9 @@ export async function purchaseListing(userId: string, body: PurchaseBody): Promi
         refundErr
       );
     }
+
+    // Stop the next customer hitting the same wall.
+    if (isProductGoneError(errMsg)) await hideGoneListing(list.id);
 
     await db
       .update(order)
