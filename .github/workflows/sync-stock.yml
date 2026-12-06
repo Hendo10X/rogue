@@ -1,0 +1,42 @@
+# Refreshes supplier stock and prices by calling /api/cron/sync.
+# Needs the repository secret CRON_SECRET (same value as on Vercel).
+name: Sync stock
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *" # every 15 minutes, off the busy quarter hours
+  workflow_dispatch:
+
+permissions: {}
+
+# Never two syncs at once.
+concurrency:
+  group: sync-stock
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Sync
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "::error::Add the CRON_SECRET repository secret first."
+            exit 1
+          fi
+          # www: the bare domain redirects, and the password isn't sent on.
+          code=$(curl -sS --max-time 320 -o out.json -w '%{http_code}' \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            https://www.roguesocials.com/api/cron/sync) || code="none"
+          # These logs are public and the response has supplier details: print counts only.
+          case "$code" in
+            200|207)
+              jq -r '"Suppliers synced: \([.results[] | select(.ok and (.skipped | not))] | length), products: \([.results[].total // 0] | add // 0), removed: \([.results[].deactivated // 0] | add // 0)"' out.json
+              failed=$(jq '[.results[] | select(.ok | not)] | length' out.json)
+              [ "$failed" = "0" ] || echo "::warning::$failed supplier(s) could not be synced."
+              ;;
+            401) echo "::error::Wrong CRON_SECRET."; exit 1 ;;
+            *) echo "::error::Sync failed (HTTP $code)."; exit 1 ;;
+          esac
