@@ -3,6 +3,8 @@
 import { plainError } from "@/lib/plain-error";
 
 import { useState, useEffect } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Segmented } from "@/components/ui/segmented";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,10 +17,13 @@ import { useSiteLanguage } from "@/components/language-picker";
 import { cn } from "@/lib/utils";
 import type { ManualFunding } from "@/lib/manual-funding";
 
-type PaymentProvider = "korapay" | "flutterwave" | "nowpayments" | "webmoney" | "manual";
+type PaymentProvider = "korapay" | "flutterwave" | "nowpayments" | "webmoney" | "fkwallet" | "manual";
 
 /** Gateways that only show once their keys are set on the server. */
-export type OptionalMethods = { nowpayments: boolean; webmoney: boolean };
+export type OptionalMethods = { nowpayments: boolean; webmoney: boolean; fkwallet?: boolean };
+
+/** An FKWallet top-up waiting for the customer's transfer. */
+type FkOpen = { depositId: string; amount: number; payTo: string; payAmount: string; payCurrency: "USD" | "RUB"; sender: string };
 
 const KORAPAY_SCRIPT_URL =
   "https://korablobstorage.blob.core.windows.net/modal-bucket/korapay-collections.min.js";
@@ -58,6 +63,7 @@ const PAYMENT_OPTIONS: { value: PaymentProvider; label: string }[] = [
   { value: "flutterwave", label: "Card & Bank Transfer (Flutterwave)" },
   { value: "nowpayments", label: "Crypto (NOWPayments)" },
   { value: "webmoney", label: "WebMoney Keeper" },
+  { value: "fkwallet", label: "FKWallet" },
   { value: "manual", label: "Manual Bank Transfer" },
 ];
 
@@ -66,6 +72,7 @@ const METHOD_COPY: Record<PaymentProvider, [string, string]> = {
   flutterwave: ["Flutterwave", "Card or bank transfer · NGN"],
   nowpayments: ["Crypto", "USDT, BTC, ETH, LTC and more · NOWPayments"],
   webmoney: ["WebMoney", "WebMoney Keeper · paid in WMZ"],
+  fkwallet: ["FKWallet", "Wallet transfer · USD or RUB"],
   manual: ["Manual transfer", "Pay into our account, send the receipt"],
 };
 
@@ -89,7 +96,9 @@ export function DepositForm({
   /** ₦ added to the dollar rate for crypto and WebMoney top-ups. */
   foreignMarkup?: number;
 }) {
-  const options = PAYMENT_OPTIONS.filter((o) => (o.value === "nowpayments" || o.value === "webmoney" ? optional[o.value] : true));
+  const options = PAYMENT_OPTIONS.filter((o) =>
+    o.value === "nowpayments" || o.value === "webmoney" || o.value === "fkwallet" ? !!optional[o.value] : true,
+  );
   const router = useRouter();
   const { currency, convert, rates } = useCurrency();
   const language = useSiteLanguage();
@@ -99,13 +108,26 @@ export function DepositForm({
     currency !== "NGN" && optional.nowpayments ? "nowpayments" : "korapay",
   );
   const [loading, setLoading] = useState(false);
+  const [fkCurrency, setFkCurrency] = useState<"USD" | "RUB">(currency === "RUB" ? "RUB" : "USD");
+  const [fkSender, setFkSender] = useState("");
+  const [fkStarted, setFkStarted] = useState<FkOpen | null | undefined>(undefined);
+  const [checking, setChecking] = useState(false);
+  // An FKWallet top-up still waiting for its transfer (survives a reload).
+  const { data: fkSaved } = useQuery({
+    queryKey: ["fkwallet-open"],
+    enabled: !!optional.fkwallet,
+    queryFn: async () => ((await (await fetch("/api/wallet/deposit/fkwallet-check")).json()).open ?? null) as FkOpen | null,
+    staleTime: Infinity,
+  });
+  const fkOpen = fkStarted === undefined ? fkSaved ?? null : fkStarted;
 
   // Crypto and WebMoney: foreign visitors (by IP, or by the language they picked)
   // enter their own currency, converted at today's dollar rate + the markup.
   const foreignRate = (rates.NGN ?? 0) + foreignMarkup;
-  const payCurrency = fundingCurrency(currency, language);
+  // FKWallet is always paid in the USD or RUB the customer picks.
+  const payCurrency = provider === "fkwallet" ? fkCurrency : fundingCurrency(currency, language);
   const localMode =
-    (provider === "nowpayments" || provider === "webmoney") &&
+    (provider === "nowpayments" || provider === "webmoney" || provider === "fkwallet") &&
     payCurrency !== "NGN" &&
     rates.NGN > 0 &&
     (payCurrency === "USD" || rates[payCurrency] > 0);
@@ -157,6 +179,10 @@ export function DepositForm({
     }
     // The wallet is in Naira: foreign amounts go in as their Naira value.
     const num = Math.max(toNgn(entered), localMode ? minNgn : 0);
+    if (provider === "fkwallet" && !/^F?\d{6,24}$/i.test(fkSender.replace(/\s+/g, ""))) {
+      toast.error("Enter your FKWallet wallet number. It starts with F.");
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetch("/api/wallet/deposit", {
@@ -166,6 +192,7 @@ export function DepositForm({
           amount: num,
           currency: "NGN",
           provider,
+          ...(provider === "fkwallet" ? { fkCurrency, fkSender } : {}),
         }),
       });
       const data = await res.json();
@@ -178,6 +205,11 @@ export function DepositForm({
       if (data.provider === "nowpayments" && data.redirectUrl) {
         toast.success("Taking you to the payment page…");
         window.location.href = data.redirectUrl;
+        return;
+      }
+      // FKWallet: show where to send the transfer, then "I've paid" checks for it.
+      if (data.provider === "fkwallet") {
+        setFkStarted({ depositId: data.depositId, amount: data.amount, payTo: data.payTo, payAmount: data.payAmount, payCurrency: data.payCurrency, sender: data.sender });
         return;
       }
       // WebMoney takes a posted form, not a link.
@@ -292,6 +324,35 @@ export function DepositForm({
     }
   }
 
+  async function checkFkPayment() {
+    if (!fkOpen) return;
+    setChecking(true);
+    try {
+      const res = await fetch("/api/wallet/deposit/fkwallet-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ depositId: fkOpen.depositId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(plainError(data.error, "We couldn't check your payment. Please try again."));
+        return;
+      }
+      if (data.status === "credited") {
+        toast.success("Payment found. The money is in your wallet.");
+        setFkStarted(null);
+        router.refresh();
+        router.push("/wallet/deposit/success");
+        return;
+      }
+      toast.info("We haven't seen your transfer yet. It usually shows within a minute or two — try again shortly.");
+    } catch {
+      toast.error("We couldn't check your payment. Please try again.");
+    } finally {
+      setChecking(false);
+    }
+  }
+
   return (
     <form onSubmit={handleSubmit} className="surface flex flex-col gap-5 rounded-3xl p-5 sm:p-6">
       <span className="text-sm font-medium">Payment method</span>
@@ -374,9 +435,36 @@ export function DepositForm({
             </Button>
           </div>
         </div>
+      ) : provider === "fkwallet" && fkOpen ? (
+        <FkInstructions open={fkOpen} checking={checking} onCheck={checkFkPayment} onRestart={() => setFkStarted(null)} />
       ) : (
         <div className="flex flex-col">
           <div className="flex flex-col gap-3">
+            {provider === "fkwallet" && (
+              <>
+                <span className="text-sm font-medium">Currency you&apos;ll send</span>
+                <Segmented
+                  id="fk-currency"
+                  value={fkCurrency}
+                  onChange={(v) => {
+                    setFkCurrency(v);
+                    setAmount("");
+                  }}
+                  options={[{ value: "USD", label: "USD $" }, { value: "RUB", label: "RUB ₽" }]}
+                />
+                <label htmlFor="fk-sender" className="text-sm font-medium">Your FKWallet wallet number</label>
+                <Input
+                  id="fk-sender"
+                  value={fkSender}
+                  onChange={(e) => setFkSender(e.target.value)}
+                  placeholder="F1234567890123456"
+                  autoComplete="off"
+                  translate="no"
+                  className="notranslate h-11 rounded-2xl font-mono"
+                />
+                <p className="text-xs text-muted-foreground">The wallet you&apos;ll pay from. We use it to find your transfer.</p>
+              </>
+            )}
             <label htmlFor="amount" className="text-sm font-medium">
               Amount ({localMode ? payCurrency : "NGN"})
             </label>
@@ -449,5 +537,52 @@ export function DepositForm({
         </div>
       )}
     </form>
+  );
+}
+
+function CopyRow({ label, value, big = false }: { label: string; value: string; big?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={() => navigator.clipboard?.writeText(value).then(() => toast.success(`${label} copied`))}
+      className="flex w-full items-center justify-between gap-3 rounded-2xl bg-white/[0.03] px-4 py-3 text-left transition-colors hover:bg-white/[0.06]"
+    >
+      <span className="min-w-0">
+        <span className="block text-xs text-muted-foreground">{label}</span>
+        <span translate="no" className={cn("notranslate mt-1 block font-mono break-all", big ? "text-xl font-semibold" : "text-sm")}>{value}</span>
+      </span>
+      <span className="shrink-0 text-xs text-muted-foreground">Copy</span>
+    </button>
+  );
+}
+
+/** Where to send an FKWallet transfer, and the "I've paid" button. */
+function FkInstructions({ open, checking, onCheck, onRestart }: { open: FkOpen; checking: boolean; onCheck: () => void; onRestart: () => void }) {
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-[0.8125rem] leading-relaxed text-muted-foreground">
+        In your FKWallet app, send a transfer to the wallet below. You get{" "}
+        <span translate="no" className="notranslate font-semibold text-foreground">₦{open.amount.toLocaleString("en-NG")}</span> once it arrives.
+      </p>
+      <CopyRow label={`Amount (exactly, in ${open.payCurrency})`} value={open.payAmount} big />
+      <CopyRow label="Send to wallet" value={open.payTo} />
+      <p className="rounded-2xl bg-amber-400/10 px-4 py-3 text-[0.8125rem] leading-relaxed text-amber-200">
+        Send from your wallet <span translate="no" className="notranslate font-mono">{open.sender}</span>, in {open.payCurrency}, the exact amount
+        above (including the cents). Then tap the button below.
+      </p>
+      <Button type="button" size="lg" className="w-full" disabled={checking} onClick={onCheck}>
+        {checking ? (
+          <>
+            <HugeiconsIcon icon={Loading03Icon} size={16} className="size-4 animate-spin" />
+            Checking…
+          </>
+        ) : (
+          "I've paid"
+        )}
+      </Button>
+      <button type="button" onClick={onRestart} className="text-xs text-muted-foreground underline-offset-2 hover:underline">
+        Start a new top-up instead
+      </button>
+    </div>
   );
 }

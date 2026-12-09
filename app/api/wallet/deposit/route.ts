@@ -5,7 +5,9 @@ import { headers } from "next/headers";
 import { getOrCreateWallet } from "@/lib/wallet";
 import { db } from "@/db/drizzle";
 import { deposit } from "@/db/schema";
-import { getForeignUSDtoNGNRate } from "@/lib/currency";
+import { getForeignUSDtoNGNRate, getRates } from "@/lib/currency";
+import { fkAmount, fkRef, fkwalletEnabled, fkwalletPayTo, isFkCurrency, normalizeWallet } from "@/lib/fkwallet";
+import { and, eq } from "drizzle-orm";
 import { createNowpaymentsInvoice, nowpaymentsEnabled } from "@/lib/nowpayments";
 import { newPaymentNo, webmoneyEnabled, webmoneyForm, wmInvoiceRef, wmOrderNumber } from "@/lib/webmoney";
 
@@ -24,7 +26,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: SUSPENDED_MESSAGE }, { status: 403 });
   }
 
-  let body: { amount: number; currency?: string; provider?: string };
+  let body: { amount: number; currency?: string; provider?: string; fkCurrency?: string; fkSender?: string };
   try {
     body = await req.json();
   } catch {
@@ -40,7 +42,8 @@ export async function POST(req: NextRequest) {
     provider === "korapay" ||
     provider === "flutterwave" ||
     (provider === "nowpayments" && nowpaymentsEnabled()) ||
-    (provider === "webmoney" && webmoneyEnabled());
+    (provider === "webmoney" && webmoneyEnabled()) ||
+    (provider === "fkwallet" && fkwalletEnabled());
   if (!available) {
     return NextResponse.json(
       { error: "That payment method isn't available. Please pay by card or bank transfer." },
@@ -179,6 +182,32 @@ export async function POST(req: NextRequest) {
     const form = webmoneyForm({ paymentNo, amountUsd, description: `Rogue wallet top-up ₦${amountNgn.toLocaleString("en-NG")}`, baseUrl });
     await db.insert(deposit).values({ ...base, provider: "webmoney", plisioOrderNumber: wmOrderNumber(paymentNo), invoiceUrl: wmInvoiceRef(amountUsd) });
     return NextResponse.json({ provider: "webmoney", depositId, orderNumber: wmOrderNumber(paymentNo), amount: amountNgn, amountUsd, form });
+  }
+
+  if (provider === "fkwallet") {
+    // A wallet-to-wallet transfer: the customer sends the exact amount from
+    // their FKWallet to ours, then "I've paid" finds it in our history.
+    const sender = normalizeWallet(String(body.fkSender ?? ""));
+    if (!sender) {
+      return NextResponse.json({ error: "Enter your FKWallet wallet number (it starts with F)." }, { status: 400 });
+    }
+    if (sender === fkwalletPayTo()) {
+      return NextResponse.json({ error: "Enter the wallet number you'll pay from." }, { status: 400 });
+    }
+    const cur = isFkCurrency(body.fkCurrency) ? body.fkCurrency : "USD";
+    const [foreign, rates] = await Promise.all([getForeignUSDtoNGNRate(), getRates()]);
+    const perUsd = cur === "USD" ? 1 : rates[cur];
+    if (!perUsd) {
+      return NextResponse.json({ error: "That currency isn't available right now. Try USD." }, { status: 502 });
+    }
+    const payAmount = fkAmount(amountNgn, perUsd, foreign);
+    // One open FKWallet top-up per customer, so a transfer can only match one.
+    await db
+      .update(deposit)
+      .set({ status: "expired" })
+      .where(and(eq(deposit.userId, session.user.id), eq(deposit.provider, "fkwallet"), eq(deposit.status, "pending")));
+    await db.insert(deposit).values({ ...base, provider: "fkwallet", invoiceUrl: fkRef(cur, payAmount, sender) });
+    return NextResponse.json({ provider: "fkwallet", depositId, orderNumber, amount: amountNgn, payTo: fkwalletPayTo(), payAmount, payCurrency: cur, sender });
   }
 
   return NextResponse.json({ error: "That payment method isn't available." }, { status: 400 });
