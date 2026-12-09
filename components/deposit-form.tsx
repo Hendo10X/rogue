@@ -10,7 +10,8 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Loading03Icon } from "@hugeicons/core-free-icons";
 import { toast } from "sonner";
 import { useCurrency } from "@/components/currency-provider";
-import { formatMoney } from "@/lib/currency";
+import { formatMoney, foreignToNgn, fundingCurrency, getCurrencyMeta, ngnToForeign } from "@/lib/currency";
+import { useSiteLanguage } from "@/components/language-picker";
 import { cn } from "@/lib/utils";
 import type { ManualFunding } from "@/lib/manual-funding";
 
@@ -71,13 +72,55 @@ const METHOD_COPY: Record<PaymentProvider, [string, string]> = {
 /** Smallest top-up per method (crypto coins have minimums of a few dollars). */
 const MIN_NGN: Partial<Record<PaymentProvider, number>> = { nowpayments: 5000 };
 
-export function DepositForm({ manualFunding, optional = { nowpayments: false, webmoney: false } }: { manualFunding: ManualFunding; optional?: OptionalMethods }) {
+/** A round amount near `n` for the quick-pick buttons (2 significant figures). */
+function niceRound(n: number): number {
+  if (!(n > 0)) return 0;
+  const p = Math.pow(10, Math.max(0, Math.floor(Math.log10(n)) - 1));
+  return Math.round(n / p) * p;
+}
+
+export function DepositForm({
+  manualFunding,
+  optional = { nowpayments: false, webmoney: false },
+  foreignMarkup = 150,
+}: {
+  manualFunding: ManualFunding;
+  optional?: OptionalMethods;
+  /** ₦ added to the dollar rate for crypto and WebMoney top-ups. */
+  foreignMarkup?: number;
+}) {
   const options = PAYMENT_OPTIONS.filter((o) => (o.value === "nowpayments" || o.value === "webmoney" ? optional[o.value] : true));
   const router = useRouter();
-  const { currency, convert } = useCurrency();
+  const { currency, convert, rates } = useCurrency();
+  const language = useSiteLanguage();
   const [amount, setAmount] = useState("");
-  const [provider, setProvider] = useState<PaymentProvider>("korapay");
+  // Visitors outside Nigeria start on crypto, the method they can actually use.
+  const [provider, setProvider] = useState<PaymentProvider>(
+    currency !== "NGN" && optional.nowpayments ? "nowpayments" : "korapay",
+  );
   const [loading, setLoading] = useState(false);
+
+  // Crypto and WebMoney: foreign visitors (by IP, or by the language they picked)
+  // enter their own currency, converted at today's dollar rate + the markup.
+  const foreignRate = (rates.NGN ?? 0) + foreignMarkup;
+  const payCurrency = fundingCurrency(currency, language);
+  const localMode =
+    (provider === "nowpayments" || provider === "webmoney") &&
+    payCurrency !== "NGN" &&
+    rates.NGN > 0 &&
+    (payCurrency === "USD" || rates[payCurrency] > 0);
+  const localMeta = getCurrencyMeta(localMode ? payCurrency : "NGN");
+  const minNgn = MIN_NGN[provider] ?? 500;
+  const step = Math.pow(10, -localMeta.decimals);
+  const minLocal = localMode
+    ? Number((Math.ceil(ngnToForeign(minNgn, payCurrency, rates, foreignRate) / step) * step).toFixed(localMeta.decimals))
+    : minNgn;
+  const toNgn = (v: number) => (localMode ? foreignToNgn(v, payCurrency, rates, foreignRate) : v);
+  const presets = localMode
+    ? [5, 10, 25, 50].map((usd) => niceRound(ngnToForeign(usd * foreignRate, payCurrency, rates, foreignRate))).map((v) => Math.max(v, minLocal))
+    : [2000, 5000, 10000, 25000];
+  const fmtLocal = (v: number) => (localMode ? formatMoney(v, payCurrency) : `₦${v.toLocaleString()}`);
+  const creditedNgn = toNgn(parseFloat(amount));
 
   // Naira providers settle in NGN; show the equivalent in the visitor's
   // currency so international customers know what they're paying.
@@ -107,12 +150,13 @@ export function DepositForm({ manualFunding, optional = { nowpayments: false, we
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const num = parseFloat(amount);
-    const min = MIN_NGN[provider] ?? 500;
-    if (!Number.isFinite(num) || num < min) {
-      toast.error(`The minimum deposit is ₦${min.toLocaleString()}.`);
+    const entered = parseFloat(amount);
+    if (!Number.isFinite(entered) || entered < minLocal - step / 2) {
+      toast.error(`The minimum deposit is ${fmtLocal(minLocal)}.`);
       return;
     }
+    // The wallet is in Naira: foreign amounts go in as their Naira value.
+    const num = Math.max(toNgn(entered), localMode ? minNgn : 0);
     setLoading(true);
     try {
       const res = await fetch("/api/wallet/deposit", {
@@ -248,8 +292,6 @@ export function DepositForm({ manualFunding, optional = { nowpayments: false, we
     }
   }
 
-  const presets = [2000, 5000, 10000, 25000];
-
   return (
     <form onSubmit={handleSubmit} className="surface flex flex-col gap-5 rounded-3xl p-5 sm:p-6">
       <span className="text-sm font-medium">Payment method</span>
@@ -263,7 +305,10 @@ export function DepositForm({ manualFunding, optional = { nowpayments: false, we
               type="button"
               role="radio"
               aria-checked={on}
-              onClick={() => setProvider(opt.value)}
+              onClick={() => {
+                if (opt.value !== provider) setAmount(""); // the amount box may switch currency
+                setProvider(opt.value);
+              }}
               className={cn(
                 "relative flex w-full items-center gap-3 rounded-2xl px-4 py-3.5 text-left transition-all duration-200 active:scale-[0.99]",
                 on
@@ -333,23 +378,25 @@ export function DepositForm({ manualFunding, optional = { nowpayments: false, we
         <div className="flex flex-col">
           <div className="flex flex-col gap-3">
             <label htmlFor="amount" className="text-sm font-medium">
-              Amount (NGN)
+              Amount ({localMode ? payCurrency : "NGN"})
             </label>
             <div className="relative">
-              <span className="pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-lg text-muted-foreground">
-                ₦
+              <span translate="no" className="notranslate pointer-events-none absolute top-1/2 left-4 -translate-y-1/2 text-lg text-muted-foreground">
+                {localMeta.symbol.trim()}
               </span>
               <Input
                 id="amount"
                 type="number"
-                min={MIN_NGN[provider] ?? 500}
-                max={10000000}
-                step={1}
-                placeholder="1000"
+                min={minLocal}
+                step={localMode ? step : 1}
+                placeholder={localMode ? String(presets[1]) : "1000"}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
                 disabled={loading}
-                className="h-14 rounded-2xl pl-9 text-2xl font-semibold tracking-[-0.03em] tabular-nums md:text-2xl"
+                className={cn(
+                  "h-14 rounded-2xl text-2xl font-semibold tracking-[-0.03em] tabular-nums md:text-2xl",
+                  localMeta.symbol.trim().length > 2 ? "pl-14" : localMeta.symbol.trim().length === 2 ? "pl-12" : "pl-9",
+                )}
               />
             </div>
             <div className="flex flex-wrap gap-2">
@@ -365,12 +412,19 @@ export function DepositForm({ manualFunding, optional = { nowpayments: false, we
                       : "bg-white/[0.04] text-muted-foreground hover:bg-white/[0.07] hover:text-foreground"
                   )}
                 >
-                  {`₦${v.toLocaleString()}`}
+                  {fmtLocal(v)}
                 </button>
               ))}
             </div>
+            {localMode && Number.isFinite(creditedNgn) && creditedNgn > 0 && (
+              <p className="rounded-2xl bg-white/[0.03] px-4 py-3 text-[0.8125rem]">
+                You get <span translate="no" className="notranslate font-semibold">₦{creditedNgn.toLocaleString("en-NG")}</span> in your wallet
+              </p>
+            )}
             <p className="text-xs text-muted-foreground">
-              {provider === "nowpayments"
+              {localMode
+                ? <>Rate: <span translate="no" className="notranslate">$1 = ₦{foreignRate.toLocaleString("en-NG", { maximumFractionDigits: 2 })}</span> · from {fmtLocal(minLocal)}</>
+                : provider === "nowpayments"
                 ? `Pay the dollar equivalent in crypto · from ₦${(MIN_NGN.nowpayments ?? 0).toLocaleString()}`
                 : provider === "webmoney"
                   ? "You pay the dollar equivalent (WMZ) from WebMoney Keeper"

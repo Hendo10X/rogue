@@ -29,8 +29,21 @@ function cookieDomains(): (string | null)[] {
   return [null, host, parent];
 }
 
+/** Set once the visitor has picked a language (or answered the prompt), so they aren't asked again. */
+export const LANG_CHOSEN_COOKIE = "rogue_lang_chosen";
+
+export function rememberLanguageChoice() {
+  document.cookie = `${LANG_CHOSEN_COOKIE}=1; path=/; max-age=31536000; samesite=lax`;
+}
+
+/** The site language the visitor picked ("en" until they pick one; always "en" on the server). */
+export function useSiteLanguage(): string {
+  return useSyncExternalStore(noSubscribe, () => langFromGoogCookie(readGoogCookie()), () => "en");
+}
+
 /** Sets (or clears, for English) Google Translate's cookie and reloads the page in that language. */
 export function chooseLanguage(code: string) {
+  rememberLanguageChoice();
   const expire = "expires=Thu, 01 Jan 1970 00:00:00 GMT";
   for (const d of cookieDomains()) {
     const domain = d ? `; domain=${d}` : "";
@@ -43,7 +56,7 @@ export function chooseLanguage(code: string) {
 /** The language menu: ~70 languages, translated automatically (Google Translate). */
 export function LanguagePicker({ className, compact = false }: { className?: string; compact?: boolean }) {
   // The cookie only changes with a reload, so there is nothing to subscribe to; the server renders English.
-  const current = useSyncExternalStore(noSubscribe, () => langFromGoogCookie(readGoogCookie()), () => "en");
+  const current = useSiteLanguage();
   const [filter, setFilter] = useState("");
 
   const shown = useMemo(() => {

@@ -64,6 +64,23 @@ export const SUPPORTED_CURRENCIES: Record<string, CurrencyMeta> = {
   KES: { code: "KES", symbol: "KSh", locale: "en-KE", decimals: 2 },
   ZAR: { code: "ZAR", symbol: "R", locale: "en-ZA", decimals: 2 },
   INR: { code: "INR", symbol: "₹", locale: "en-IN", decimals: 2 },
+  RUB: { code: "RUB", symbol: "₽", locale: "ru-RU", decimals: 0 },
+  UAH: { code: "UAH", symbol: "₴", locale: "uk-UA", decimals: 0 },
+  KZT: { code: "KZT", symbol: "₸", locale: "kk-KZ", decimals: 0 },
+  VND: { code: "VND", symbol: "₫", locale: "vi-VN", decimals: 0 },
+  BDT: { code: "BDT", symbol: "৳", locale: "bn-BD", decimals: 0 },
+  TRY: { code: "TRY", symbol: "₺", locale: "tr-TR", decimals: 2 },
+  BRL: { code: "BRL", symbol: "R$", locale: "pt-BR", decimals: 2 },
+  CNY: { code: "CNY", symbol: "CN¥", locale: "zh-CN", decimals: 2 },
+  JPY: { code: "JPY", symbol: "¥", locale: "ja-JP", decimals: 0 },
+  KRW: { code: "KRW", symbol: "₩", locale: "ko-KR", decimals: 0 },
+  IDR: { code: "IDR", symbol: "Rp", locale: "id-ID", decimals: 0 },
+  PHP: { code: "PHP", symbol: "₱", locale: "en-PH", decimals: 2 },
+  PKR: { code: "PKR", symbol: "Rs", locale: "en-PK", decimals: 0 },
+  THB: { code: "THB", symbol: "฿", locale: "th-TH", decimals: 2 },
+  MYR: { code: "MYR", symbol: "RM", locale: "ms-MY", decimals: 2 },
+  PLN: { code: "PLN", symbol: "zł", locale: "pl-PL", decimals: 2 },
+  UZS: { code: "UZS", symbol: "soʻm ", locale: "uz-UZ", decimals: 0 },
   GHC: { code: "GHS", symbol: "GH₵", locale: "en-GH", decimals: 2 },
 };
 
@@ -77,9 +94,63 @@ const COUNTRY_TO_CURRENCY: Record<string, string> = {
   KE: "KES",
   ZA: "ZAR",
   IN: "INR",
+  RU: "RUB", UA: "UAH", KZ: "KZT", VN: "VND", BD: "BDT", TR: "TRY", BR: "BRL",
+  CN: "CNY", JP: "JPY", KR: "KRW", ID: "IDR", PH: "PHP", PK: "PKR", TH: "THB",
+  MY: "MYR", PL: "PLN", UZ: "UZS",
   IE: "EUR", FR: "EUR", DE: "EUR", ES: "EUR", IT: "EUR", NL: "EUR",
   PT: "EUR", BE: "EUR", AT: "EUR", FI: "EUR", GR: "EUR",
+  LU: "EUR", SK: "EUR", SI: "EUR", LT: "EUR", LV: "EUR", EE: "EUR", HR: "EUR", CY: "EUR", MT: "EUR",
 };
+
+// Site language (picked in the menu) → currency, for visitors whose IP gives
+// none (e.g. a Nigerian IP or a VPN) but who chose another language.
+const LANGUAGE_TO_CURRENCY: Record<string, string> = {
+  ru: "RUB", uk: "UAH", kk: "KZT", vi: "VND", bn: "BDT", tr: "TRY", pt: "BRL",
+  "zh-CN": "CNY", ja: "JPY", ko: "KRW", id: "IDR", th: "THB", ms: "MYR", tl: "PHP",
+  ur: "PKR", hi: "INR", pl: "PLN", uz: "UZS",
+  fr: "EUR", de: "EUR", it: "EUR", nl: "EUR", el: "EUR", fi: "EUR", et: "EUR",
+  lv: "EUR", lt: "EUR", sk: "EUR", sl: "EUR", hr: "EUR",
+};
+
+/**
+ * The currency the funding page uses for crypto/WebMoney top-ups: the visitor's
+ * display currency when it isn't Naira, else the one for the language they
+ * picked (USD when it has none of its own), else Naira.
+ */
+export function fundingCurrency(displayCurrency: string, language: string): string {
+  if (displayCurrency && displayCurrency.toUpperCase() !== "NGN") return displayCurrency.toUpperCase();
+  if (!language || language === "en") return "NGN";
+  return LANGUAGE_TO_CURRENCY[language] ?? "USD";
+}
+
+/** Naira added to the dollar rate for crypto and foreign payments (env FOREIGN_RATE_MARKUP, default 150). */
+export function foreignRateMarkup(): number {
+  const n = Number(process.env.FOREIGN_RATE_MARKUP ?? "150");
+  return Number.isFinite(n) && n >= 0 ? n : 150;
+}
+
+/** ₦ per $1 for crypto and foreign payments: today's rate plus the markup. */
+export async function getForeignUSDtoNGNRate(): Promise<number> {
+  return (await getUSDtoNGNRate()) + foreignRateMarkup();
+}
+
+/** Naira credited for `amount` in `code`, at `foreignNgnPerUsd` (₦ per $1). Whole naira. */
+export function foreignToNgn(amount: number, code: string, rates: Record<string, number>, foreignNgnPerUsd: number): number {
+  const c = code.toUpperCase();
+  if (c === "NGN") return Math.round(amount);
+  const perUsd = c === "USD" ? 1 : rates[c];
+  if (!perUsd) return NaN;
+  return Math.round((amount / perUsd) * foreignNgnPerUsd);
+}
+
+/** `ngn` expressed in `code` at the foreign rate (inverse of foreignToNgn, unrounded). */
+export function ngnToForeign(ngn: number, code: string, rates: Record<string, number>, foreignNgnPerUsd: number): number {
+  const c = code.toUpperCase();
+  if (c === "NGN") return ngn;
+  const perUsd = c === "USD" ? 1 : rates[c];
+  if (!perUsd) return NaN;
+  return (ngn / foreignNgnPerUsd) * perUsd;
+}
 
 export function currencyForCountry(country: string | null | undefined): string {
   if (!country) return "NGN";

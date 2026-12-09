@@ -6,6 +6,8 @@ import { Providers } from "@/components/providers";
 import { CurrencyProvider } from "@/components/currency-provider";
 import { TelegramFloat } from "@/components/telegram-float";
 import { GoogleTranslate } from "@/components/google-translate";
+import { LanguageSuggest } from "@/components/language-suggest";
+import { headers } from "next/headers";
 import { resolveCurrency } from "@/lib/detect-currency";
 import {
   SITE_URL,
@@ -114,7 +116,8 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const { currency, rates } = await resolveCurrency();
+  const [{ currency, rates }, headerStore] = await Promise.all([resolveCurrency(), headers()]);
+  const country = headerStore.get("x-vercel-ip-country") ?? headerStore.get("cf-ipcountry");
   return (
     <html lang="en" suppressHydrationWarning className="dark">
       <head>
@@ -140,6 +143,7 @@ export default async function RootLayout({
             {children}
             <TelegramFloat />
             <GoogleTranslate />
+            <LanguageSuggest country={country} />
             <Toaster />
           </CurrencyProvider>
         </Providers>

@@ -5,7 +5,7 @@ import { headers } from "next/headers";
 import { getOrCreateWallet } from "@/lib/wallet";
 import { db } from "@/db/drizzle";
 import { deposit } from "@/db/schema";
-import { getUSDtoNGNRate } from "@/lib/currency";
+import { getForeignUSDtoNGNRate } from "@/lib/currency";
 import { createNowpaymentsInvoice, nowpaymentsEnabled } from "@/lib/nowpayments";
 import { newPaymentNo, webmoneyEnabled, webmoneyForm, wmInvoiceRef, wmOrderNumber } from "@/lib/webmoney";
 
@@ -153,7 +153,7 @@ export async function POST(req: NextRequest) {
   const base = { id: depositId, userId: session.user.id, walletId: wallet.id, amount: amountNgn.toString(), currency: "NGN", plisioOrderNumber: orderNumber, status: "pending" };
 
   if (provider === "nowpayments") {
-    const priceUsd = amountNgn / (await getUSDtoNGNRate());
+    const priceUsd = amountNgn / (await getForeignUSDtoNGNRate());
     let invoice;
     try {
       invoice = await createNowpaymentsInvoice({
@@ -174,7 +174,7 @@ export async function POST(req: NextRequest) {
 
   if (provider === "webmoney") {
     // WMZ (dollars) at the site rate; the browser posts `form` to WebMoney.
-    const amountUsd = (amountNgn / (await getUSDtoNGNRate())).toFixed(2);
+    const amountUsd = (amountNgn / (await getForeignUSDtoNGNRate())).toFixed(2);
     const paymentNo = newPaymentNo();
     const form = webmoneyForm({ paymentNo, amountUsd, description: `Rogue wallet top-up ₦${amountNgn.toLocaleString("en-NG")}`, baseUrl });
     await db.insert(deposit).values({ ...base, provider: "webmoney", plisioOrderNumber: wmOrderNumber(paymentNo), invoiceUrl: wmInvoiceRef(amountUsd) });
