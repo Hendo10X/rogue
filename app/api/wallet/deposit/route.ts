@@ -5,6 +5,12 @@ import { headers } from "next/headers";
 import { getOrCreateWallet } from "@/lib/wallet";
 import { db } from "@/db/drizzle";
 import { deposit } from "@/db/schema";
+import { getRates, getUSDtoNGNRate } from "@/lib/currency";
+import { createNowpaymentsInvoice, nowpaymentsEnabled } from "@/lib/nowpayments";
+import { fkwalletEnabled, fkwalletPayUrl, rubAmount } from "@/lib/fkwallet";
+
+/** Crypto starts higher: NOWPayments' coin minimums sit around a few dollars. */
+const CRYPTO_MIN_NGN = 5000;
 
 export async function POST(req: NextRequest) {
   const session = await auth.api.getSession({
@@ -28,9 +34,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Crypto (Plisio) was removed after Plisio's security incident (Nov 2026).
+  // Crypto is NOWPayments now (Plisio was removed after its Nov 2026 security incident).
   const provider = body.provider;
-  if (provider !== "korapay" && provider !== "flutterwave") {
+  const available =
+    provider === "korapay" ||
+    provider === "flutterwave" ||
+    (provider === "nowpayments" && nowpaymentsEnabled()) ||
+    (provider === "fkwallet" && fkwalletEnabled());
+  if (!available) {
     return NextResponse.json(
       { error: "That payment method isn't available. Please pay by card or bank transfer." },
       { status: 400 }
@@ -40,7 +51,7 @@ export async function POST(req: NextRequest) {
   const maxAmount = 10000000;
 
   // Card/transfer deposits start at ₦500 (stops ₦100 top-ups for ₦20 boosts).
-  const minAmount = 500;
+  const minAmount = provider === "nowpayments" ? CRYPTO_MIN_NGN : 500;
   if (!Number.isFinite(amount) || amount < minAmount || amount > maxAmount) {
     return NextResponse.json(
       { error: `Amount must be between ${minAmount} and ${maxAmount}` },
@@ -134,6 +145,43 @@ export async function POST(req: NextRequest) {
         email: session.user.email ?? "",
       },
     });
+  }
+
+  // Hosted pages: NOWPayments (crypto) and FKWallet (via FreeKassa). The
+  // browser is sent to `redirectUrl`; the webhook credits the wallet.
+  const amountNgn = Math.round(amount);
+  const base = { id: depositId, userId: session.user.id, walletId: wallet.id, amount: amountNgn.toString(), currency: "NGN", plisioOrderNumber: orderNumber, status: "pending" };
+
+  if (provider === "nowpayments") {
+    const priceUsd = amountNgn / (await getUSDtoNGNRate());
+    let invoice;
+    try {
+      invoice = await createNowpaymentsInvoice({
+        orderId: orderNumber,
+        priceUsd,
+        description: `Rogue wallet top-up ₦${amountNgn.toLocaleString("en-NG")}`,
+        ipnUrl: `${baseUrl}/api/webhooks/nowpayments`,
+        successUrl: `${baseUrl}/wallet/deposit/success`,
+        cancelUrl: `${baseUrl}/wallet/deposit`,
+      });
+    } catch (err) {
+      console.error("[NOWPayments] invoice failed", err);
+      return NextResponse.json({ error: "Crypto payments are unavailable right now. Please try another method." }, { status: 502 });
+    }
+    await db.insert(deposit).values({ ...base, provider: "nowpayments", invoiceUrl: invoice.invoiceUrl });
+    return NextResponse.json({ provider: "nowpayments", depositId, orderNumber, amount: amountNgn, redirectUrl: invoice.invoiceUrl });
+  }
+
+  if (provider === "fkwallet") {
+    const [ngnPerUsd, rates] = await Promise.all([getUSDtoNGNRate(), getRates()]);
+    const rubPerUsd = Number(rates.RUB);
+    if (!Number.isFinite(rubPerUsd) || rubPerUsd <= 0) {
+      return NextResponse.json({ error: "FKWallet is unavailable right now. Please try another method." }, { status: 502 });
+    }
+    const amountRub = rubAmount(amountNgn, ngnPerUsd, rubPerUsd);
+    const redirectUrl = fkwalletPayUrl({ orderId: orderNumber, amountRub });
+    await db.insert(deposit).values({ ...base, provider: "fkwallet", invoiceUrl: redirectUrl });
+    return NextResponse.json({ provider: "fkwallet", depositId, orderNumber, amount: amountNgn, amountRub, redirectUrl });
   }
 
   return NextResponse.json({ error: "That payment method isn't available." }, { status: 400 });

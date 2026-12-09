@@ -14,7 +14,10 @@ import { formatMoney } from "@/lib/currency";
 import { cn } from "@/lib/utils";
 import type { ManualFunding } from "@/lib/manual-funding";
 
-type PaymentProvider = "korapay" | "flutterwave" | "manual";
+type PaymentProvider = "korapay" | "flutterwave" | "nowpayments" | "fkwallet" | "manual";
+
+/** Gateways that only show once their keys are set on the server. */
+export type OptionalMethods = { nowpayments: boolean; fkwallet: boolean };
 
 const KORAPAY_SCRIPT_URL =
   "https://korablobstorage.blob.core.windows.net/modal-bucket/korapay-collections.min.js";
@@ -52,16 +55,24 @@ declare global {
 const PAYMENT_OPTIONS: { value: PaymentProvider; label: string }[] = [
   { value: "korapay", label: "Card & Bank Transfer (Korapay)" },
   { value: "flutterwave", label: "Card & Bank Transfer (Flutterwave)" },
+  { value: "nowpayments", label: "Crypto (NOWPayments)" },
+  { value: "fkwallet", label: "FKWallet" },
   { value: "manual", label: "Manual Bank Transfer" },
 ];
 
 const METHOD_COPY: Record<PaymentProvider, [string, string]> = {
   korapay: ["Korapay", "Card, bank transfer or USSD · NGN"],
   flutterwave: ["Flutterwave", "Card or bank transfer · NGN"],
+  nowpayments: ["Crypto", "USDT, BTC, ETH, LTC and more · NOWPayments"],
+  fkwallet: ["FKWallet", "FKWallet balance · paid in RUB"],
   manual: ["Manual transfer", "Pay into our account, send the receipt"],
 };
 
-export function DepositForm({ manualFunding }: { manualFunding: ManualFunding }) {
+/** Smallest top-up per method (crypto coins have minimums of a few dollars). */
+const MIN_NGN: Partial<Record<PaymentProvider, number>> = { nowpayments: 5000 };
+
+export function DepositForm({ manualFunding, optional = { nowpayments: false, fkwallet: false } }: { manualFunding: ManualFunding; optional?: OptionalMethods }) {
+  const options = PAYMENT_OPTIONS.filter((o) => (o.value === "nowpayments" || o.value === "fkwallet" ? optional[o.value] : true));
   const router = useRouter();
   const { currency, convert } = useCurrency();
   const [amount, setAmount] = useState("");
@@ -97,8 +108,9 @@ export function DepositForm({ manualFunding }: { manualFunding: ManualFunding })
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const num = parseFloat(amount);
-    if (!Number.isFinite(num) || num < 500) {
-      toast.error("The minimum deposit is ₦500.");
+    const min = MIN_NGN[provider] ?? 500;
+    if (!Number.isFinite(num) || num < min) {
+      toast.error(`The minimum deposit is ₦${min.toLocaleString()}.`);
       return;
     }
     setLoading(true);
@@ -115,6 +127,13 @@ export function DepositForm({ manualFunding }: { manualFunding: ManualFunding })
       const data = await res.json();
       if (!res.ok) {
         toast.error(plainError(data.error, "We couldn't start your payment. Please try again."));
+        return;
+      }
+
+      // Hosted checkout pages: the gateway's webhook credits the wallet once paid.
+      if ((data.provider === "nowpayments" || data.provider === "fkwallet") && data.redirectUrl) {
+        toast.success("Taking you to the payment page…");
+        window.location.href = data.redirectUrl;
         return;
       }
 
@@ -217,7 +236,7 @@ export function DepositForm({ manualFunding }: { manualFunding: ManualFunding })
     <form onSubmit={handleSubmit} className="surface flex flex-col gap-5 rounded-3xl p-5 sm:p-6">
       <span className="text-sm font-medium">Payment method</span>
       <div role="radiogroup" aria-label="Payment method" className="grid gap-2 sm:grid-cols-2">
-        {PAYMENT_OPTIONS.map((opt) => {
+        {options.map((opt) => {
           const on = provider === opt.value;
           const [name, detail] = METHOD_COPY[opt.value];
           return (
@@ -305,7 +324,7 @@ export function DepositForm({ manualFunding }: { manualFunding: ManualFunding })
               <Input
                 id="amount"
                 type="number"
-                min={500}
+                min={MIN_NGN[provider] ?? 500}
                 max={10000000}
                 step={1}
                 placeholder="1000"
@@ -333,7 +352,11 @@ export function DepositForm({ manualFunding }: { manualFunding: ManualFunding })
               ))}
             </div>
             <p className="text-xs text-muted-foreground">
-              Pay with card or bank transfer (Naira)
+              {provider === "nowpayments"
+                ? `Pay the dollar equivalent in crypto · from ₦${(MIN_NGN.nowpayments ?? 0).toLocaleString()}`
+                : provider === "fkwallet"
+                  ? "You pay the rouble equivalent from your FKWallet"
+                  : "Pay with card or bank transfer (Naira)"}
               {showEquivalent && (
                 <> · ≈ {formatMoney(convert(enteredNgn), currency)} at today&apos;s rate</>
               )}
