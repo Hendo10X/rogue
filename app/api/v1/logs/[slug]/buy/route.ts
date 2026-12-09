@@ -224,6 +224,8 @@ export async function POST(
     return NextResponse.json({
       data: {
         order_id: orderId,
+        // The supplier's transaction id (no supplier name): quote it to support to trace an order.
+        transaction_id: result.trans_id,
         status: "completed",
         charge: totalAmount,
         currency: "NGN",

@@ -45,6 +45,7 @@ export async function GET(
       status,
       external_status: externalStatus,
       external_order_id: row.externalOrderId,
+      transaction_id: row.externalOrderId ? String(row.externalOrderId) : null,
       start_count: startCount,
       remains,
       created_at: row.createdAt,

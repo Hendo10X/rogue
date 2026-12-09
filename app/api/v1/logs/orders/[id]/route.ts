@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { toApiAmount } from "@/lib/currency";
 import { db } from "@/db/drizzle";
 import { order, listing, accountDelivery } from "@/db/schema";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { authenticateApiRequest, ApiErrors } from "@/lib/api-auth";
 import { publicSupplierError } from "@/lib/supplier-codename";
 
@@ -26,6 +26,7 @@ export async function GET(
       quantity: order.quantity,
       createdAt: order.createdAt,
       metadata: order.metadata,
+      transactionId: sql<string | null>`(select so.external_id from supplier_order so where so.order_id = "order"."id" and so.external_id is not null order by so.created_at desc limit 1)`,
       slug: listing.slug,
       title: listing.title,
       platform: listing.platform,
@@ -51,6 +52,8 @@ export async function GET(
   return NextResponse.json({
     data: {
       order_id: row.id,
+      // The supplier's transaction id (no supplier name): quote it to support to trace an order.
+      transaction_id: row.transactionId ?? null,
       slug: row.slug,
       title: row.title,
       platform: row.platform,

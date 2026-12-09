@@ -91,6 +91,18 @@ async function main() {
   console.log("\n4. Nothing about the price is sent to AcctShop");
   check("buy request carries only product, amount, key", buys.every((b) => !/price|rate|total/i.test(b)), buys);
 
+  console.log("\n4b. API users get the supplier's transaction id, never the supplier's name");
+  const bt = (await purchase()).body as { data?: { order_id: string; transaction_id?: string } };
+  check("buy response carries transaction_id T1", bt.data?.transaction_id === "T1", bt);
+  const { GET: myOrders } = await import("@/app/api/v1/logs/orders/route");
+  const { GET: myOrder } = await import("@/app/api/v1/logs/orders/[id]/route");
+  const listText = await (await myOrders(new NextRequest("http://x/api/v1/logs/orders", { headers }))).text();
+  const listed = (JSON.parse(listText) as { data: { order_id: string; transaction_id: string | null }[] }).data;
+  check("order list: every completed order has T1", listed.length >= 3 && listed.every((o) => o.transaction_id === "T1"), listed);
+  const oneText = await (await myOrder(new NextRequest("http://x/api/v1/logs/orders/x", { headers }), { params: Promise.resolve({ id: bt.data!.order_id }) })).text();
+  check("order detail: transaction_id T1", (JSON.parse(oneText) as { data: { transaction_id: string } }).data.transaction_id === "T1", oneText);
+  check("no supplier name anywhere in those answers", !/acctshop/i.test(listText + oneText + JSON.stringify(bt)), listText);
+
   console.log("\n5. A supplier rejection refunds in full and says why");
   supplierAnswer = { status: "error", msg: "Insufficient balance" };
   const [before] = await db.select().from(wallet).where(eq(wallet.id, "w1"));

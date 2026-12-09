@@ -48,6 +48,7 @@ export async function GET(req: NextRequest) {
       status: o.status,
       external_status: o.externalStatus,
       external_order_id: o.externalOrderId,
+      transaction_id: o.externalOrderId ? String(o.externalOrderId) : null,
       created_at: o.createdAt,
     })),
   });
@@ -206,6 +207,8 @@ export async function POST(req: NextRequest) {
     data: {
       id: orderId,
       external_order_id: externalOrderId,
+      // The supplier's transaction id (no supplier name): quote it to support to trace an order.
+      transaction_id: String(externalOrderId),
       charge: totalAmountNgn.toFixed(2),
       currency: "NGN",
       markup_percent: apiMarkup,
