@@ -31,7 +31,7 @@ export function CurrencySwitcher({ className }: { className?: string }) {
           {currency}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-28">
+      <DropdownMenuContent align="end" className="max-h-72 min-w-28 overflow-y-auto">
         {available.map((code) => (
           <DropdownMenuItem
             key={code}
