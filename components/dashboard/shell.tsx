@@ -34,6 +34,7 @@ import { cn } from "@/lib/utils";
 import { authClient } from "@/utils/auth-client";
 import { useCurrency } from "@/components/currency-provider";
 import { CurrencySwitcher } from "@/components/currency-switcher";
+import { LanguagePicker } from "@/components/language-picker";
 import { LogoLink, Wordmark } from "@/components/logo";
 import { Button } from "@/components/ui/button";
 import { FitText } from "@/components/ui/fit-text";
@@ -427,6 +428,7 @@ function Sidebar({ user, walletBalance, isAdmin }: ShellProps) {
       </div>
       <NavList layoutKey="rail" isAdmin={isAdmin} />
       <div className="mt-auto flex flex-col gap-2">
+        <LanguagePicker className="self-start text-muted-foreground" />
         <BalanceCard walletBalance={walletBalance} />
         <UserMenu user={user} variant="row" isAdmin={isAdmin} />
       </div>
@@ -464,6 +466,7 @@ function Topbar({ user, walletBalance, isAdmin }: ShellProps) {
       </div>
 
       <div className="flex items-center gap-2">
+        <LanguagePicker compact className="size-8 px-0" />
         <Link
           href="/wallet/deposit"
           className="rounded-full bg-white/[0.05] px-3 py-1.5 text-xs font-medium tabular-nums transition-colors hover:bg-white/[0.09]"

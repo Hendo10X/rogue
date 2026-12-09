@@ -310,7 +310,7 @@ export function OtpShop() {
                 <button
                   type="button"
                   onClick={() => copy(o.number!, "Number")}
-                  className="self-start rounded-full bg-white/[0.06] px-3 py-1.5 font-mono text-base tracking-wide tabular-nums hover:bg-white/[0.1]"
+                  translate="no" className="self-start rounded-full bg-white/[0.06] px-3 py-1.5 notranslate font-mono text-base tracking-wide tabular-nums hover:bg-white/[0.1]"
                 >
                   {o.number}
                 </button>
@@ -321,7 +321,7 @@ export function OtpShop() {
                     <button
                       type="button"
                       onClick={() => copy(o.code!, "Code")}
-                      className="self-start font-mono text-2xl font-semibold tracking-[0.2em] text-primary tabular-nums"
+                      translate="no" className="self-start notranslate font-mono text-2xl font-semibold tracking-[0.2em] text-primary tabular-nums"
                     >
                       {o.code}
                     </button>

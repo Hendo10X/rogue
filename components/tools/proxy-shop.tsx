@@ -389,7 +389,7 @@ export function ProxyShop() {
                       Copy all
                     </Button>
                   </div>
-                  <pre className="max-h-48 overflow-y-auto px-3 py-2.5 font-mono text-[0.6875rem] leading-relaxed break-all whitespace-pre-wrap">
+                  <pre translate="no" className="max-h-48 overflow-y-auto px-3 py-2.5 notranslate font-mono text-[0.6875rem] leading-relaxed break-all whitespace-pre-wrap">
                     {o.proxies.map(credentialLine).join("\n")}
                   </pre>
                 </div>

@@ -5,6 +5,7 @@ import Toaster from "@/components/ui/sonner";
 import { Providers } from "@/components/providers";
 import { CurrencyProvider } from "@/components/currency-provider";
 import { TelegramFloat } from "@/components/telegram-float";
+import { GoogleTranslate } from "@/components/google-translate";
 import { resolveCurrency } from "@/lib/detect-currency";
 import {
   SITE_URL,
@@ -138,6 +139,7 @@ export default async function RootLayout({
           <CurrencyProvider initialCurrency={currency} rates={rates}>
             {children}
             <TelegramFloat />
+            <GoogleTranslate />
             <Toaster />
           </CurrencyProvider>
         </Providers>

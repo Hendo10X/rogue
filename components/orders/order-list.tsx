@@ -98,7 +98,7 @@ function FieldRow({ field }: { field: LogField }) {
   return (
     <div className="group grid grid-cols-[6.5rem_1fr_auto] items-start gap-2 py-0.5">
       <span className="text-[0.6875rem] text-muted-foreground">{field.label}</span>
-      <span className="font-mono text-[0.6875rem] leading-relaxed break-all">{field.value}</span>
+      <span translate="no" className="notranslate font-mono text-[0.6875rem] leading-relaxed break-all">{field.value}</span>
       <button
         type="button"
         onClick={copy}
@@ -150,7 +150,7 @@ function CredentialsBlock({ credentials, format }: { credentials: string[]; form
             {l.fields ? (
               l.fields.map((f) => <FieldRow key={f.label} field={f} />)
             ) : (
-              <p className="font-mono text-[0.6875rem] leading-relaxed break-all whitespace-pre-wrap">{l.line}</p>
+              <p translate="no" className="notranslate font-mono text-[0.6875rem] leading-relaxed break-all whitespace-pre-wrap">{l.line}</p>
             )}
           </div>
         ))}

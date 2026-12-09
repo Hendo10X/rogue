@@ -81,7 +81,7 @@ export function ReferralCard({ data, className }: { data: ReferralCardData; clas
         </div>
 
         <div className="flex min-w-0 items-center gap-1.5 rounded-full bg-black/25 p-1.5 pl-4">
-          <span className="min-w-0 flex-1 truncate font-mono text-xs text-foreground/80 sm:text-[0.8125rem]">{link}</span>
+          <span translate="no" className="min-w-0 flex-1 truncate notranslate font-mono text-xs text-foreground/80 sm:text-[0.8125rem]">{link}</span>
           {canShare && (
             <button
               type="button"

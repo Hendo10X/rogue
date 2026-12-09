@@ -68,7 +68,7 @@ export function TwoFactorTool() {
         value={input}
         onChange={(e) => setInput(e.target.value)}
         placeholder={"Paste a 2FA key, e.g. JBSW Y3DP EHPK 3PXP\nor a whole log line — one per line for several accounts."}
-        className="resize-none font-mono text-sm"
+        translate="no" className="resize-none notranslate font-mono text-sm"
       />
       <p className="text-xs text-muted-foreground">
         Codes are generated on your device. Your keys are never sent to Rogue or anyone else.
@@ -78,12 +78,12 @@ export function TwoFactorTool() {
         <div className="surface flex flex-col gap-0.5 rounded-2xl p-1.5">
           {rows.map((r, i) => (
             <div key={i} className="flex items-center justify-between gap-3 rounded-xl px-4 py-3">
-              <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{r.line}</span>
+              <span translate="no" className="min-w-0 truncate notranslate font-mono text-xs text-muted-foreground">{r.line}</span>
               {r.code ? (
                 <button
                   type="button"
                   onClick={() => copy(r.code!)}
-                  className="flex shrink-0 items-center gap-2 rounded-full bg-white/[0.06] px-3 py-1.5 font-mono text-base font-semibold tracking-[0.2em] tabular-nums hover:bg-white/[0.1]"
+                  translate="no" className="flex shrink-0 items-center gap-2 rounded-full bg-white/[0.06] px-3 py-1.5 notranslate font-mono text-base font-semibold tracking-[0.2em] tabular-nums hover:bg-white/[0.1]"
                   aria-label={`Copy code ${r.code}`}
                 >
                   {r.code.slice(0, 3)} {r.code.slice(3)}
