@@ -51,3 +51,10 @@ export async function getOrderStatus(
       return rss.getOrderStatus(externalOrderId);
   }
 }
+
+const SUPPLIER_LABEL: Record<Supplier, string> = { rss: "ReallySimpleSocial", socially: "Socially.ng", rp: "Reseller provider" };
+
+/** Who filled a boosting order, for admin views (e.g. "ReallySimpleSocial"). */
+export function supplierLabel(provider: string | null | undefined): string {
+  return SUPPLIER_LABEL[supplierForOrder(provider)];
+}

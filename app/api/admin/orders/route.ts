@@ -7,6 +7,8 @@ import { order, listing, supplier, user, boostingOrder, proxyOrder, otpOrder } f
 import { appLabel } from "@/lib/otp/labels";
 import { countryLabel } from "@/lib/otp/catalog";
 import { boostingProgress, refreshOpenBoostingOrders } from "@/lib/boosting/refresh";
+import { supplierLabel } from "@/lib/boosting/provider";
+import { providerOf } from "@/lib/otp/provider";
 import { eq, desc, sql } from "drizzle-orm";
 import { verifyAdminSession } from "@/lib/admin-auth";
 
@@ -43,6 +45,8 @@ export async function GET() {
         viaApi: sql<boolean>`(${order.apiKeyId} IS NOT NULL OR (${order.metadata} ->> 'via') = 'api')`,
         // Why the supplier rejected it (saved by the API buy route), so a failed order isn't a mystery.
         failReason: sql<string | null>`(${order.metadata} ->> 'error')`,
+        // The supplier's own transaction id (e.g. AcctShop's trans_id), so an order matches their records.
+        supplierTxnId: sql<string | null>`(select so.external_id from supplier_order so where so.order_id = "order"."id" and so.external_id is not null order by so.created_at desc limit 1)`,
       })
       .from(order)
       .innerJoin(listing, eq(order.listingId, listing.id))
@@ -60,6 +64,7 @@ export async function GET() {
         amount: boostingOrder.amount,
         status: boostingOrder.status,
         externalOrderId: boostingOrder.externalOrderId,
+        provider: boostingOrder.provider,
         externalStatus: boostingOrder.externalStatus,
         remains: boostingOrder.remains,
         createdAt: boostingOrder.createdAt,
@@ -86,6 +91,8 @@ export async function GET() {
     ...o,
     type: "boosting",
     progress: boostingProgress(o),
+    supplierName: supplierLabel(o.provider),
+    supplierTxnId: o.externalOrderId ? String(o.externalOrderId) : null,
     userEmail: userMap.get(o.userId) ?? "",
   }));
 
@@ -107,6 +114,7 @@ export async function GET() {
         country: proxyOrder.country,
         period: proxyOrder.period,
         proxyType: proxyOrder.proxyType,
+        providerOrderId: proxyOrder.providerOrderId,
       })
       .from(proxyOrder)
       .innerJoin(user, eq(proxyOrder.userId, user.id))
@@ -123,6 +131,7 @@ export async function GET() {
         country: otpOrder.country,
         app: otpOrder.app,
         number: otpOrder.number,
+        providerNumberId: otpOrder.providerNumberId,
       })
       .from(otpOrder)
       .innerJoin(user, eq(otpOrder.userId, user.id))
@@ -134,14 +143,19 @@ export async function GET() {
     ...o,
     type: "proxy" as const,
     currency: "NGN",
-    serviceName: `${o.quantity} × ${String(o.proxyType ?? "ipv4").toUpperCase()} proxy · ${o.country} · ${o.period}`,
+    supplierName: "Proxy-Seller",
+    supplierTxnId: o.providerOrderId ?? null,
+    serviceName: `${o.quantity} ×${String(o.proxyType ?? "ipv4").toUpperCase()} proxy · ${o.country} · ${o.period}`,
   }));
   const otpOrders = otpRows.map((o: (typeof otpRows)[number]) => ({
     ...o,
     type: "otp" as const,
     currency: "NGN",
     quantity: 1,
-    serviceName: `OTP · ${appLabel(o.app)} · ${countryLabel(o.country)}${o.number ? ` · ${o.number}` : ""}`,
+    supplierName: o.providerNumberId ? providerOf(o.providerNumberId) : undefined,
+    // "smspool:123" → "123": the provider's own id for the number.
+    supplierTxnId: o.providerNumberId ? o.providerNumberId.slice(o.providerNumberId.indexOf(":") + 1) : null,
+    serviceName: `OTP ·${appLabel(o.app)} · ${countryLabel(o.country)}${o.number ? ` · ${o.number}` : ""}`,
   }));
 
   const allOrders = [
