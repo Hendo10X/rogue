@@ -5,9 +5,9 @@ import { headers } from "next/headers";
 import { getOrCreateWallet } from "@/lib/wallet";
 import { db } from "@/db/drizzle";
 import { deposit } from "@/db/schema";
-import { getRates, getUSDtoNGNRate } from "@/lib/currency";
+import { getUSDtoNGNRate } from "@/lib/currency";
 import { createNowpaymentsInvoice, nowpaymentsEnabled } from "@/lib/nowpayments";
-import { fkwalletEnabled, fkwalletPayUrl, rubAmount } from "@/lib/fkwallet";
+import { newPaymentNo, webmoneyEnabled, webmoneyForm, wmInvoiceRef, wmOrderNumber } from "@/lib/webmoney";
 
 /** Crypto starts higher: NOWPayments' coin minimums sit around a few dollars. */
 const CRYPTO_MIN_NGN = 5000;
@@ -40,7 +40,7 @@ export async function POST(req: NextRequest) {
     provider === "korapay" ||
     provider === "flutterwave" ||
     (provider === "nowpayments" && nowpaymentsEnabled()) ||
-    (provider === "fkwallet" && fkwalletEnabled());
+    (provider === "webmoney" && webmoneyEnabled());
   if (!available) {
     return NextResponse.json(
       { error: "That payment method isn't available. Please pay by card or bank transfer." },
@@ -147,8 +147,8 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // Hosted pages: NOWPayments (crypto) and FKWallet (via FreeKassa). The
-  // browser is sent to `redirectUrl`; the webhook credits the wallet.
+  // Hosted pages: NOWPayments (crypto) and WebMoney Keeper. The
+  // browser goes to their page; their callback credits the wallet.
   const amountNgn = Math.round(amount);
   const base = { id: depositId, userId: session.user.id, walletId: wallet.id, amount: amountNgn.toString(), currency: "NGN", plisioOrderNumber: orderNumber, status: "pending" };
 
@@ -172,16 +172,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ provider: "nowpayments", depositId, orderNumber, amount: amountNgn, redirectUrl: invoice.invoiceUrl });
   }
 
-  if (provider === "fkwallet") {
-    const [ngnPerUsd, rates] = await Promise.all([getUSDtoNGNRate(), getRates()]);
-    const rubPerUsd = Number(rates.RUB);
-    if (!Number.isFinite(rubPerUsd) || rubPerUsd <= 0) {
-      return NextResponse.json({ error: "FKWallet is unavailable right now. Please try another method." }, { status: 502 });
-    }
-    const amountRub = rubAmount(amountNgn, ngnPerUsd, rubPerUsd);
-    const redirectUrl = fkwalletPayUrl({ orderId: orderNumber, amountRub });
-    await db.insert(deposit).values({ ...base, provider: "fkwallet", invoiceUrl: redirectUrl });
-    return NextResponse.json({ provider: "fkwallet", depositId, orderNumber, amount: amountNgn, amountRub, redirectUrl });
+  if (provider === "webmoney") {
+    // WMZ (dollars) at the site rate; the browser posts `form` to WebMoney.
+    const amountUsd = (amountNgn / (await getUSDtoNGNRate())).toFixed(2);
+    const paymentNo = newPaymentNo();
+    const form = webmoneyForm({ paymentNo, amountUsd, description: `Rogue wallet top-up ₦${amountNgn.toLocaleString("en-NG")}`, baseUrl });
+    await db.insert(deposit).values({ ...base, provider: "webmoney", plisioOrderNumber: wmOrderNumber(paymentNo), invoiceUrl: wmInvoiceRef(amountUsd) });
+    return NextResponse.json({ provider: "webmoney", depositId, orderNumber: wmOrderNumber(paymentNo), amount: amountNgn, amountUsd, form });
   }
 
   return NextResponse.json({ error: "That payment method isn't available." }, { status: 400 });

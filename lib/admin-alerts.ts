@@ -6,7 +6,7 @@ import { escapeHtml, sendTelegramMessage } from "@/lib/telegram";
 
 /** Admin Telegram alerts that aren't orders (orders: lib/order-alert.ts, lib/email.ts): deposits, sign-ups, log requests. */
 
-export type DepositProvider = "Flutterwave" | "Korapay" | "NOWPayments" | "FKWallet";
+export type DepositProvider = "Flutterwave" | "Korapay" | "NOWPayments" | "WebMoney";
 
 /** One short line, e.g. "💰 ₦5,000 deposit · Flutterwave · Ada · ada@example.com". */
 export function adminDepositText(p: { amountNgn: number | string; provider: DepositProvider; userName: string; userEmail: string }): string {

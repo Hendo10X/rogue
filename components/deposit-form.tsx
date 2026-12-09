@@ -14,10 +14,10 @@ import { formatMoney } from "@/lib/currency";
 import { cn } from "@/lib/utils";
 import type { ManualFunding } from "@/lib/manual-funding";
 
-type PaymentProvider = "korapay" | "flutterwave" | "nowpayments" | "fkwallet" | "manual";
+type PaymentProvider = "korapay" | "flutterwave" | "nowpayments" | "webmoney" | "manual";
 
 /** Gateways that only show once their keys are set on the server. */
-export type OptionalMethods = { nowpayments: boolean; fkwallet: boolean };
+export type OptionalMethods = { nowpayments: boolean; webmoney: boolean };
 
 const KORAPAY_SCRIPT_URL =
   "https://korablobstorage.blob.core.windows.net/modal-bucket/korapay-collections.min.js";
@@ -56,7 +56,7 @@ const PAYMENT_OPTIONS: { value: PaymentProvider; label: string }[] = [
   { value: "korapay", label: "Card & Bank Transfer (Korapay)" },
   { value: "flutterwave", label: "Card & Bank Transfer (Flutterwave)" },
   { value: "nowpayments", label: "Crypto (NOWPayments)" },
-  { value: "fkwallet", label: "FKWallet" },
+  { value: "webmoney", label: "WebMoney Keeper" },
   { value: "manual", label: "Manual Bank Transfer" },
 ];
 
@@ -64,15 +64,15 @@ const METHOD_COPY: Record<PaymentProvider, [string, string]> = {
   korapay: ["Korapay", "Card, bank transfer or USSD · NGN"],
   flutterwave: ["Flutterwave", "Card or bank transfer · NGN"],
   nowpayments: ["Crypto", "USDT, BTC, ETH, LTC and more · NOWPayments"],
-  fkwallet: ["FKWallet", "FKWallet balance · paid in RUB"],
+  webmoney: ["WebMoney", "WebMoney Keeper · paid in WMZ"],
   manual: ["Manual transfer", "Pay into our account, send the receipt"],
 };
 
 /** Smallest top-up per method (crypto coins have minimums of a few dollars). */
 const MIN_NGN: Partial<Record<PaymentProvider, number>> = { nowpayments: 5000 };
 
-export function DepositForm({ manualFunding, optional = { nowpayments: false, fkwallet: false } }: { manualFunding: ManualFunding; optional?: OptionalMethods }) {
-  const options = PAYMENT_OPTIONS.filter((o) => (o.value === "nowpayments" || o.value === "fkwallet" ? optional[o.value] : true));
+export function DepositForm({ manualFunding, optional = { nowpayments: false, webmoney: false } }: { manualFunding: ManualFunding; optional?: OptionalMethods }) {
+  const options = PAYMENT_OPTIONS.filter((o) => (o.value === "nowpayments" || o.value === "webmoney" ? optional[o.value] : true));
   const router = useRouter();
   const { currency, convert } = useCurrency();
   const [amount, setAmount] = useState("");
@@ -131,9 +131,27 @@ export function DepositForm({ manualFunding, optional = { nowpayments: false, fk
       }
 
       // Hosted checkout pages: the gateway's webhook credits the wallet once paid.
-      if ((data.provider === "nowpayments" || data.provider === "fkwallet") && data.redirectUrl) {
+      if (data.provider === "nowpayments" && data.redirectUrl) {
         toast.success("Taking you to the payment page…");
         window.location.href = data.redirectUrl;
+        return;
+      }
+      // WebMoney takes a posted form, not a link.
+      if (data.provider === "webmoney" && data.form) {
+        toast.success("Taking you to WebMoney…");
+        const f = document.createElement("form");
+        f.method = "POST";
+        f.action = data.form.action;
+        f.acceptCharset = "utf-8";
+        for (const [name, value] of Object.entries(data.form.fields as Record<string, string>)) {
+          const input = document.createElement("input");
+          input.type = "hidden";
+          input.name = name;
+          input.value = value;
+          f.appendChild(input);
+        }
+        document.body.appendChild(f);
+        f.submit();
         return;
       }
 
@@ -354,8 +372,8 @@ export function DepositForm({ manualFunding, optional = { nowpayments: false, fk
             <p className="text-xs text-muted-foreground">
               {provider === "nowpayments"
                 ? `Pay the dollar equivalent in crypto · from ₦${(MIN_NGN.nowpayments ?? 0).toLocaleString()}`
-                : provider === "fkwallet"
-                  ? "You pay the rouble equivalent from your FKWallet"
+                : provider === "webmoney"
+                  ? "You pay the dollar equivalent (WMZ) from WebMoney Keeper"
                   : "Pay with card or bank transfer (Naira)"}
               {showEquivalent && (
                 <> · ≈ {formatMoney(convert(enteredNgn), currency)} at today&apos;s rate</>
