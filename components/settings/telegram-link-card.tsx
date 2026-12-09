@@ -116,7 +116,7 @@ export function TelegramLinkCard({ botUsername, className }: { botUsername: stri
               maxLength={12}
               autoCapitalize="characters"
               autoComplete="off"
-              className="h-9 max-w-40 font-mono tracking-wider"
+              translate="no" className="h-9 max-w-40 notranslate font-mono tracking-wider"
               aria-label="Code from the Telegram bot"
             />
             <Button size="sm" type="submit" disabled={busy || code.replace(/[^A-Za-z0-9]/g, "").length !== 8}>

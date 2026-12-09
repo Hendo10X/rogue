@@ -9,6 +9,7 @@ import { ArrowRight01Icon, ArrowUpRight01Icon, Menu01Icon } from "@hugeicons/cor
 
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { LanguagePicker } from "@/components/language-picker";
 import { LogoLink, Wordmark } from "@/components/logo";
 import {
   Sheet,
@@ -105,6 +106,7 @@ export function Navbar({ className }: { className?: string }) {
         </nav>
 
         <div className="ml-auto flex items-center gap-1.5 lg:ml-0">
+          <LanguagePicker />
           <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
             <Link href="/login">Sign in</Link>
           </Button>

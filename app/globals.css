@@ -253,3 +253,21 @@
     animation: none;
   }
 }
+
+/* Google Translate (components/google-translate.tsx): keep its own top bar,
+   hover tooltips and highlight out of the way; our language menu replaces them. */
+iframe.skiptranslate,
+.goog-te-banner-frame,
+#goog-gt-tt,
+.goog-te-balloon-frame,
+.VIpgJd-ZVi9od-ORHb-OEVmcd,
+.VIpgJd-ZVi9od-aZ2wEe-wOHMyf {
+  display: none !important;
+}
+body {
+  top: 0 !important;
+}
+.goog-text-highlight {
+  background: none !important;
+  box-shadow: none !important;
+}
