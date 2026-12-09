@@ -1,4 +1,4 @@
-// Run with `npm run test:money`. NOWPayments (crypto) and FKWallet (via FreeKassa) deposits:
+// Run with `npm run test:money`. NOWPayments (crypto) and WebMoney Keeper deposits:
 // credited once, only when the gateway really confirms the full payment.
 import { createHash } from "crypto";
 import { db } from "@/db/drizzle";
@@ -15,9 +15,8 @@ function check(name: string, cond: boolean, detail?: unknown) {
 }
 
 process.env.NOWPAYMENTS_API_KEY = "np-key";
-process.env.FREEKASSA_SHOP_ID = "7012";
-process.env.FREEKASSA_SECRET_1 = "s1";
-process.env.FREEKASSA_SECRET_2 = "s2";
+process.env.WEBMONEY_PURSE = "Z145179295679";
+process.env.WEBMONEY_SECRET_KEY = "wm-secret";
 process.env.TELEGRAM_BOT_TOKEN = "admin-bot";
 process.env.TELEGRAM_CHAT_ID = "999";
 
@@ -39,7 +38,7 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
   return new Response("not mocked", { status: 500 });
 }) as typeof fetch;
 
-const md5 = (s: string) => createHash("md5").update(s).digest("hex");
+const sha256 = (s: string) => createHash("sha256").update(s).digest("hex").toUpperCase();
 const balance = async () => Number((await db.select().from(wallet).where(eq(wallet.id, "w1")))[0].balance);
 
 async function main() {
@@ -48,9 +47,9 @@ async function main() {
   await apply();
   await db.insert(user).values({ id: "u1", name: "Ivan", email: "ivan@example.com", emailVerified: true });
   await db.insert(wallet).values({ id: "w1", userId: "u1", currency: "NGN", balance: "0" });
-  const { fkwalletPayUrl, rubAmount, amountFromPayUrl } = await import("@/lib/fkwallet");
+  const { webmoneyForm, newPaymentNo, wmOrderNumber, wmInvoiceRef, webmoneyEnabled } = await import("@/lib/webmoney");
   const { POST: npHook } = await import("@/app/api/webhooks/nowpayments/route");
-  const { POST: fkPost, GET: fkGet } = await import("@/app/api/webhooks/fkwallet/route");
+  const { POST: wmHook } = await import("@/app/api/webhooks/webmoney/route");
 
   console.log("\n1. NOWPayments: only a finished payment, looked up on their API, credits");
   await db.insert(deposit).values({ id: "dn", userId: "u1", walletId: "w1", amount: "10000", currency: "NGN", provider: "nowpayments", plisioOrderNumber: "dep_np1", invoiceUrl: "https://nowpayments.io/payment/?iid=1" });
@@ -80,42 +79,50 @@ async function main() {
   const [dx] = await db.select().from(deposit).where(eq(deposit.id, "dx"));
   check("expired: marked expired, nothing credited", dx.status === "expired" && (await balance()) === 10000, dx.status);
 
-  console.log("\n2. FKWallet pay link (FreeKassa SCI)");
-  const rub = rubAmount(10000, 1370, 80);
-  check("₦10,000 at ₦1,370/$ and ₽80/$ = ₽583.94", rub === "583.94", rub);
-  const link = fkwalletPayUrl({ orderId: "dep_fk1", amountRub: rub });
-  const q = new URL(link).searchParams;
-  check("pay.fk.money link with shop, amount, RUB, order, FK WALLET RUB", link.startsWith("https://pay.fk.money/?") && q.get("m") === "7012" && q.get("oa") === "583.94" && q.get("currency") === "RUB" && q.get("o") === "dep_fk1" && q.get("i") === "1", link);
-  check("signed md5(m:oa:secret1:currency:o)", q.get("s") === md5("7012:583.94:s1:RUB:dep_fk1"), q.get("s"));
-  check("no email or personal data in the link", !/em=|ivan/.test(link), link);
-  check("amount read back from the link", amountFromPayUrl(link) === 583.94);
+  console.log("\n2. WebMoney payment form");
+  check("enabled with a Z purse and a secret", webmoneyEnabled());
+  const no = newPaymentNo(1765000000000);
+  check("payment number: digits only, at most 15", /^\d{15}$/.test(no) && Number(no) < 999999999999999, no);
+  const form = webmoneyForm({ paymentNo: no, amountUsd: "7.30", description: "Rogue wallet top-up ₦10,000", baseUrl: "https://roguesocials.com" });
+  check("posts to WebMoney Merchant (UTF-8 form)", form.action === "https://merchant.web.money/lmi/payment_utf.asp", form.action);
+  check("our purse, amount and number", form.fields.LMI_PAYEE_PURSE === "Z145179295679" && form.fields.LMI_PAYMENT_AMOUNT === "7.30" && form.fields.LMI_PAYMENT_NO === no);
+  check("description sent as Base64 UTF-8", Buffer.from(form.fields.LMI_PAYMENT_DESC_BASE64, "base64").toString("utf8") === "Rogue wallet top-up ₦10,000");
+  check("result URL is our webhook", form.fields.LMI_RESULT_URL === "https://roguesocials.com/api/webhooks/webmoney");
+  check("secret key never goes in the form", !JSON.stringify(form).includes("wm-secret"));
 
-  console.log("\n3. FKWallet notification");
-  await db.insert(deposit).values({ id: "df", userId: "u1", walletId: "w1", amount: "10000", currency: "NGN", provider: "fkwallet", plisioOrderNumber: "dep_fk1", invoiceUrl: link });
-  const notify = (amount: string, opts: { secret?: string; order?: string; merchant?: string } = {}) => {
-    const order = opts.order ?? "dep_fk1";
-    const merchant = opts.merchant ?? "7012";
-    const body = new URLSearchParams({ MERCHANT_ID: merchant, AMOUNT: amount, intid: "88001", MERCHANT_ORDER_ID: order, CUR_ID: "1", SIGN: md5(`${merchant}:${amount}:${opts.secret ?? "s2"}:${order}`) });
-    return fkPost(new NextRequest("http://x/api/webhooks/fkwallet", { method: "POST", body: body.toString(), headers: { "Content-Type": "application/x-www-form-urlencoded" } }));
+  console.log("\n3. WebMoney pre-request and notification");
+  await db.insert(deposit).values({ id: "dw", userId: "u1", walletId: "w1", amount: "10000", currency: "NGN", provider: "webmoney", plisioOrderNumber: wmOrderNumber(no), invoiceUrl: wmInvoiceRef("7.30") });
+  const post = (fields: Record<string, string>) =>
+    wmHook(new NextRequest("http://x/api/webhooks/webmoney", { method: "POST", body: new URLSearchParams(fields).toString(), headers: { "Content-Type": "application/x-www-form-urlencoded" } }));
+  const pre = { LMI_PREREQUEST: "1", LMI_PAYEE_PURSE: "Z145179295679", LMI_PAYMENT_AMOUNT: "7.30", LMI_PAYMENT_NO: no, LMI_MODE: "0", LMI_PAYER_WM: "123456789012", LMI_PAYER_PURSE: "Z111111111111" };
+  check("pre-request for our order: exactly YES", (await (await post(pre)).text()) === "YES");
+  check("pre-request with a lower amount: not YES", (await (await post({ ...pre, LMI_PAYMENT_AMOUNT: "1.00" })).text()) !== "YES");
+  check("pre-request for an unknown order: not YES", (await (await post({ ...pre, LMI_PAYMENT_NO: "1" })).text()) !== "YES");
+  check("pre-request credits nothing", (await balance()) === 10000);
+
+  const paid = (over: Record<string, string> = {}, secret = "wm-secret") => {
+    const n: Record<string, string> = { LMI_PAYEE_PURSE: "Z145179295679", LMI_PAYMENT_AMOUNT: "7.30", LMI_PAYMENT_NO: no, LMI_MODE: "0", LMI_SYS_INVS_NO: "555", LMI_SYS_TRANS_NO: "777001", LMI_SYS_TRANS_DATE: "20261209 14:00:00", LMI_PAYER_PURSE: "Z111111111111", LMI_PAYER_WM: "123456789012", ...over };
+    n.LMI_HASH = sha256(n.LMI_PAYEE_PURSE + n.LMI_PAYMENT_AMOUNT + n.LMI_PAYMENT_NO + n.LMI_MODE + n.LMI_SYS_INVS_NO + n.LMI_SYS_TRANS_NO + n.LMI_SYS_TRANS_DATE + secret + n.LMI_PAYER_PURSE + n.LMI_PAYER_WM);
+    return n;
   };
-  const bad = await notify("583.94", { secret: "wrong" });
-  check("wrong signature refused", bad.status === 400 && (await balance()) === 10000);
-  const other = await notify("583.94", { merchant: "9999" });
-  check("another shop's notification refused", other.status === 400);
-  const short = await notify("300.00");
-  check("underpaid (₽300 of ₽583.94) refused", short.status === 400 && (await balance()) === 10000, await short.clone().text());
-  const ok = await notify("583.94");
-  check("full payment: answers YES", ok.status === 200 && (await ok.text()) === "YES");
+  check("wrong secret refused", (await post(paid({}, "guess"))).status === 400 && (await balance()) === 10000);
+  const tampered = paid();
+  tampered.LMI_PAYMENT_AMOUNT = "70.00"; // changed after signing
+  check("amount changed after signing refused", (await post(tampered)).status === 400);
+  check("test-mode payment refused (LMI_MODE=1)", (await post(paid({ LMI_MODE: "1" }))).status === 400);
+  check("underpaid ($1 of $7.30) refused", (await post(paid({ LMI_PAYMENT_AMOUNT: "1.00" }))).status === 400 && (await balance()) === 10000);
+  check("another purse refused", (await post(paid({ LMI_PAYEE_PURSE: "Z999999999999" }))).status === 400);
+  const lower = paid();
+  lower.LMI_HASH = lower.LMI_HASH.toLowerCase();
+  const ok = await post(lower);
+  check("genuine notification (any hash case): accepted", ok.status === 200, await ok.clone().text());
   check("credited ₦10,000", (await balance()) === 20000, await balance());
-  const again = await notify("583.94");
-  check("repeat notification: YES, not credited twice", (await again.text()) === "YES" && (await balance()) === 20000);
-  const viaGet = await fkGet(new NextRequest(`http://x/api/webhooks/fkwallet?${new URLSearchParams({ MERCHANT_ID: "7012", AMOUNT: "583.94", intid: "1", MERCHANT_ORDER_ID: "dep_fk1", SIGN: md5("7012:583.94:s2:dep_fk1") })}`));
-  check("GET notifications work too (and stay idempotent)", (await viaGet.text()) === "YES" && (await balance()) === 20000);
-  const [df] = await db.select().from(deposit).where(eq(deposit.id, "df"));
-  check("deposit completed with FreeKassa's id", df.status === "completed" && df.plisioTxnId === "88001", df);
-  check("admin alert says FKWallet", admin.some((t) => t === "💰 <b>₦10,000</b> deposit · FKWallet · Ivan · ivan@example.com"), admin);
-  const unknown = await notify("10.00", { order: "dep_nope" });
-  check("unknown order refused", unknown.status === 404);
+  await post(paid());
+  check("repeat notification: not credited twice", (await balance()) === 20000);
+  const [dw] = await db.select().from(deposit).where(eq(deposit.id, "dw"));
+  check("deposit completed with WebMoney's transaction no", dw.status === "completed" && dw.plisioTxnId === "777001", dw);
+  check("admin alert says WebMoney", admin.some((t) => t === "💰 <b>₦10,000</b> deposit · WebMoney · Ivan · ivan@example.com"), admin);
+  check("pre-request after payment: not YES", (await (await post(pre)).text()) !== "YES");
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

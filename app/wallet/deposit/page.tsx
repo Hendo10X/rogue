@@ -12,7 +12,7 @@ import { PageHeader } from "@/components/page-header";
 import { DepositForm } from "@/components/deposit-form";
 import { getManualFunding } from "@/lib/manual-funding";
 import { nowpaymentsEnabled } from "@/lib/nowpayments";
-import { fkwalletEnabled } from "@/lib/fkwallet";
+import { webmoneyEnabled } from "@/lib/webmoney";
 import { claimReferralFromRequest } from "@/lib/referral-claim";
 
 export default async function DepositPage() {
@@ -46,10 +46,10 @@ export default async function DepositPage() {
       >
         <PageHeader
           title="Fund your wallet"
-          description="Top up by card or bank transfer, crypto, FKWallet or a manual bank transfer. Your balance pays for every order."
+          description="Top up by card or bank transfer, crypto, WebMoney or a manual bank transfer. Your balance pays for every order."
         />
         <div className="w-full max-w-xl">
-          <DepositForm manualFunding={manualFunding} optional={{ nowpayments: nowpaymentsEnabled(), fkwallet: fkwalletEnabled() }} />
+          <DepositForm manualFunding={manualFunding} optional={{ nowpayments: nowpaymentsEnabled(), webmoney: webmoneyEnabled() }} />
         </div>
       </DashboardShell>
   );
