@@ -262,6 +262,7 @@ website_rate_per_1000 = the public website price (for reference)`}</Code>
   "data": {
     "id": "b1f3...",
     "external_order_id": 884512,
+    "transaction_id": "884512",
     "charge": "1300.00",
     "currency": "NGN",
     "markup_percent": 30,
