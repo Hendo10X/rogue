@@ -52,6 +52,27 @@ interface OrderRow {
   viaApi?: boolean;
   /** Failed log orders: the supplier's reason (e.g. "Insufficient balance"). */
   failReason?: string | null;
+  /** The supplier's own transaction / order id (AcctShop trans_id, boosting order no., …). */
+  supplierTxnId?: string | null;
+}
+
+/**
+ * The order's transaction id: the supplier's own one when there is one (so it
+ * matches AcctShop & co.'s records), else ours. Our id stays in the tooltip.
+ */
+function TxnId({ order }: { order: OrderRow }) {
+  if (!order.supplierTxnId) return <span className="font-mono text-xs">{order.id.slice(0, 8)}</span>;
+  return (
+    <span title={`Supplier txn ${order.supplierTxnId} · Rogue ${order.id}`} className="font-mono text-xs [overflow-wrap:anywhere]">
+      {order.supplierTxnId}
+    </span>
+  );
+}
+
+/** Who filled the order, e.g. "AcctShop", "ReallySimpleSocial", "SMSPool". */
+function SupplierTag({ order }: { order: OrderRow }) {
+  if (!order.supplierName) return null;
+  return <span className="block text-xs text-muted-foreground">{order.supplierName}</span>;
 }
 
 /** The supplier's reason under a failed order, e.g. AcctShop "Insufficient balance". */
@@ -212,7 +233,7 @@ export default function AdminOrdersPage() {
     if (filter === "proxy" && o.type !== "proxy") return false;
     if (filter === "otp" && o.type !== "otp") return false;
     if (!q) return true;
-    return [o.id, o.userEmail, o.title, o.serviceName, o.link, o.status]
+    return [o.id, o.supplierTxnId, o.supplierName, o.userEmail, o.title, o.serviceName, o.link, o.status]
       .filter(Boolean)
       .some((v) => String(v).toLowerCase().includes(q));
   });
@@ -279,7 +300,7 @@ export default function AdminOrdersPage() {
           <TableHeader>
             <TableRow >
               <TableHead>Type</TableHead>
-              <TableHead>ID</TableHead>
+              <TableHead>Txn ID</TableHead>
               <TableHead>User</TableHead>
               <TableHead>Product / Service</TableHead>
               <TableHead>Status</TableHead>
@@ -301,8 +322,9 @@ export default function AdminOrdersPage() {
                   <TableCell>
                     <span className="capitalize">{o.type}</span>
                     <ApiMark order={o} />
+                    <SupplierTag order={o} />
                   </TableCell>
-                  <TableCell className="font-mono text-xs">{o.id.slice(0, 8)}</TableCell>
+                  <TableCell className="max-w-[140px]"><TxnId order={o} /></TableCell>
                   <TableCell>{o.userEmail ?? "—"}</TableCell>
                   <TableCell className="max-w-[200px] truncate">
                     {o.type === "marketplace" ? o.title ?? "—" : o.serviceName ?? o.link ?? "—"}
@@ -381,7 +403,10 @@ export default function AdminOrdersPage() {
                 </div>
               </div>
               <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span className="font-mono">{o.id.slice(0, 8)}</span>
+                <span>
+                  <TxnId order={o} />
+                  {o.supplierName && <span className="ml-1.5">· {o.supplierName}</span>}
+                </span>
                 {o.status === "manual_review" && o.type === "marketplace" && (
                   <Button
                     size="sm"

@@ -103,6 +103,14 @@ async function main() {
   // Same expression as app/api/admin/orders/route.ts: the reason the admin sees on the order.
   const [shown] = await db.select({ failReason: sql<string | null>`(${order.metadata} ->> 'error')` }).from(order).where(eq(order.status, "failed"));
   check("admin sees the supplier's reason", shown?.failReason === "Insufficient balance", shown);
+  // Same expression as app/api/admin/orders/route.ts: the order's txn id is AcctShop's own.
+  const txns = await db
+    .select({ status: order.status, supplierTxnId: sql<string | null>`(select so.external_id from supplier_order so where so.order_id = "order"."id" and so.external_id is not null order by so.created_at desc limit 1)` })
+    .from(order);
+  check("completed orders carry AcctShop's trans_id (T1)", txns.filter((t: { status: string }) => t.status === "completed").every((t: { supplierTxnId: string | null }) => t.supplierTxnId === "T1"), txns);
+  check("the failed order has none (nothing to match)", txns.filter((t: { status: string }) => t.status === "failed").every((t: { supplierTxnId: string | null }) => t.supplierTxnId === null), txns);
+  const { supplierLabel } = await import("@/lib/boosting/provider");
+  check("boosting supplier names", supplierLabel("rss") === "ReallySimpleSocial" && supplierLabel("api:rss") === "ReallySimpleSocial" && supplierLabel("socially") === "Socially.ng");
   const [l] = await db.select().from(listing).where(eq(listing.slug, slug));
   check("listing still active", l.status === "active", l.status);
 
