@@ -1,3 +1,4 @@
+import { orderRef } from "@/lib/order-ref";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db/drizzle";
 import { proxyOrder } from "@/db/schema";
@@ -63,6 +64,7 @@ export function credentialLines(o: ProxyOrderRow): string[] {
 export function toOrderListItem(o: ProxyOrderRow) {
   return {
     id: o.id,
+    orderRef: orderRef(o.providerOrderId, o.id),
     type: "proxy" as const,
     status: o.status === "active" ? "completed" : o.status,
     amount: o.amount,

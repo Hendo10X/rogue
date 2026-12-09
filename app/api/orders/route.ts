@@ -9,6 +9,7 @@ import { getProxyOrders, toOrderListItem } from "@/lib/proxies/orders";
 import { getOtpOrders, toOtpOrderListItem } from "@/lib/otp/orders";
 import { supplierCodename } from "@/lib/supplier-codename";
 import { formatForListing } from "@/lib/log-fields";
+import { orderRef, orderSupplierTxnSql } from "@/lib/order-ref";
 
 export const dynamic = "force-dynamic";
 
@@ -38,6 +39,7 @@ export async function GET() {
         notes: accountDelivery.notes,
         listingMeta: listing.metadata,
         listingDescription: listing.description,
+        supplierTxnId: orderSupplierTxnSql,
       })
       .from(order)
       .innerJoin(listing, eq(order.listingId, listing.id))
@@ -69,6 +71,7 @@ export async function GET() {
   const mapped = [
     ...marketplaceOrders.map((o: (typeof marketplaceOrders)[number]) => ({
       id: o.id,
+      orderRef: orderRef(o.supplierTxnId, o.id),
       type: "marketplace" as const,
       status: o.status,
       amount: o.amount,
@@ -86,6 +89,7 @@ export async function GET() {
     })),
     ...boostOrders.map((o: (typeof boostOrders)[number]) => ({
       id: o.id,
+      orderRef: orderRef(o.externalOrderId, o.id),
       type: "boosting" as const,
       status: customerBoostingStatus(o),
       amount: o.amount,

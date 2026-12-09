@@ -16,6 +16,7 @@ import { PageHeader } from "@/components/page-header";
 import { OrderList } from "@/components/orders/order-list";
 import { supplierCodename } from "@/lib/supplier-codename";
 import { formatForListing } from "@/lib/log-fields";
+import { orderRef, orderSupplierTxnSql } from "@/lib/order-ref";
 import { boostingProgress, customerBoostingStatus } from "@/lib/boosting/refresh";
 
 async function getOrders(userId: string) {
@@ -36,6 +37,7 @@ async function getOrders(userId: string) {
         notes: accountDelivery.notes,
         listingMeta: listing.metadata,
         listingDescription: listing.description,
+        supplierTxnId: orderSupplierTxnSql,
       })
       .from(order)
       .innerJoin(listing, eq(order.listingId, listing.id))
@@ -57,6 +59,7 @@ async function getOrders(userId: string) {
         link: boostingOrder.link,
         remains: boostingOrder.remains,
         externalStatus: boostingOrder.externalStatus,
+        externalOrderId: boostingOrder.externalOrderId,
       })
       .from(boostingOrder)
       .where(eq(boostingOrder.userId, userId))
@@ -69,6 +72,7 @@ async function getOrders(userId: string) {
   const mapped = [
     ...marketplaceOrders.map((o: typeof marketplaceOrders[number]) => ({
       id: o.id,
+      orderRef: orderRef(o.supplierTxnId, o.id),
       type: "marketplace" as const,
       status: o.status,
       amount: o.amount,
@@ -86,6 +90,7 @@ async function getOrders(userId: string) {
     })),
     ...boostOrders.map((o: typeof boostOrders[number]) => ({
       id: o.id,
+      orderRef: orderRef(o.externalOrderId, o.id),
       type: "boosting" as const,
       status: customerBoostingStatus(o),
       amount: o.amount,
