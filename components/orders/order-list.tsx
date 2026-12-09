@@ -35,6 +35,8 @@ import { cn } from "@/lib/utils";
 
 interface Order {
   id: string;
+  /** What the customer quotes to support (the supplier's transaction id, or ours). */
+  orderRef?: string;
   type?: "marketplace" | "boosting" | "proxy" | "otp";
   status: string;
   amount: string;
@@ -64,6 +66,34 @@ const STATUS_TONE: Record<string, string> = {
   partial: "text-amber-300 bg-amber-400/10",
   refunded: "text-zinc-300 bg-white/10",
 };
+
+/** "Order ID: 4818273" with a copy button, for quoting to support. */
+function OrderIdChip({ order, className }: { order: Order; className?: string }) {
+  const ref = order.orderRef ?? order.id.slice(0, 8);
+  const [copied, setCopied] = useState(false);
+  return (
+    <span
+      role="button"
+      tabIndex={0}
+      onClick={(e) => {
+        e.stopPropagation();
+        navigator.clipboard?.writeText(ref).then(() => {
+          setCopied(true);
+          toast.success("Order ID copied. Paste it when you contact support.");
+          setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") (e.currentTarget as HTMLElement).click();
+      }}
+      title="Copy Order ID"
+      className={cn("inline-flex cursor-pointer items-center gap-1 rounded-md bg-white/[0.05] px-1.5 py-0.5 text-[0.6875rem] text-muted-foreground transition-colors hover:bg-white/[0.09] hover:text-foreground", className)}
+    >
+      Order ID: <span translate="no" className="notranslate font-mono text-foreground/90">{ref}</span>
+      <HugeiconsIcon icon={copied ? Tick02Icon : Copy01Icon} className="size-3" />
+    </span>
+  );
+}
 
 function StatusBadge({ status }: { status: string }) {
   const label =
@@ -190,6 +220,7 @@ function OrderViewModal({
               <span className="subtext text-xs">
                 {new Date(order.createdAt).toLocaleString()}
               </span>
+              <OrderIdChip order={order} />
             </div>
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -345,6 +376,7 @@ export function OrderList({ initialOrders }: { initialOrders: Order[] }) {
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         {o.platform} · qty {o.quantity.toLocaleString()} · {new Date(o.createdAt).toLocaleDateString()}
                       </p>
+                      <OrderIdChip order={o} className="mt-1" />
                       {o.type === "boosting" && typeof o.progress === "number" && ["pending", "processing", "partial", "completed"].includes(o.status) && (
                         <div className="mt-1.5 flex items-center gap-2">
                           <div className="h-1.5 max-w-48 flex-1 overflow-hidden rounded-full bg-white/[0.08]">

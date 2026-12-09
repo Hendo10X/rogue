@@ -1,3 +1,4 @@
+import { orderRef, otpSupplierId } from "@/lib/order-ref";
 import { and, desc, eq } from "drizzle-orm";
 import { db } from "@/db/drizzle";
 import { otpOrder } from "@/db/schema";
@@ -120,6 +121,7 @@ export async function getOtpOrders(userId: string): Promise<OtpOrderRow[]> {
 export function toOtpOrderListItem(o: OtpOrderRow) {
   return {
     id: o.id,
+    orderRef: orderRef(otpSupplierId(o.providerNumberId), o.id),
     type: "otp" as const,
     status: o.status === "received" ? "completed" : o.status === "waiting" ? "processing" : o.status,
     amount: o.amount,
