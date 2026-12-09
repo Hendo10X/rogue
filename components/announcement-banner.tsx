@@ -6,6 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Cancel01Icon, Megaphone01Icon } from "@hugeicons/core-free-icons";
 
 import { Button } from "@/components/ui/button";
+import { useLanguagePromptOpen } from "@/components/language-suggest";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
 
@@ -59,6 +60,8 @@ export function AnnouncementBanner({
   announcement: Announcement;
 }) {
   const [open, setOpen] = useState(true);
+  // The popup waits until a first-time visitor from abroad has answered the language prompt.
+  const languagePromptOpen = useLanguagePromptOpen();
 
   if (!announcement?.active || !announcement.message?.trim()) return null;
 
@@ -69,7 +72,7 @@ export function AnnouncementBanner({
     <AnnouncementModal
       message={announcement.message}
       cta={cta}
-      open={open}
+      open={open && !languagePromptOpen}
       onDismiss={() => setOpen(false)}
     />
   );

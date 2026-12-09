@@ -6,8 +6,9 @@ import { Providers } from "@/components/providers";
 import { CurrencyProvider } from "@/components/currency-provider";
 import { TelegramFloat } from "@/components/telegram-float";
 import { GoogleTranslate } from "@/components/google-translate";
-import { LanguageSuggest } from "@/components/language-suggest";
-import { headers } from "next/headers";
+import { LanguagePromptProvider, LanguageSuggest } from "@/components/language-suggest";
+import { cookies, headers } from "next/headers";
+import { suggestedLanguage } from "@/lib/i18n/geo";
 import { resolveCurrency } from "@/lib/detect-currency";
 import {
   SITE_URL,
@@ -116,8 +117,11 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const [{ currency, rates }, headerStore] = await Promise.all([resolveCurrency(), headers()]);
+  const [{ currency, rates }, headerStore, cookieStore] = await Promise.all([resolveCurrency(), headers(), cookies()]);
   const country = headerStore.get("x-vercel-ip-country") ?? headerStore.get("cf-ipcountry");
+  // Offer the country's language once, until the visitor picks one or says no.
+  const promptLanguage =
+    cookieStore.has("googtrans") || cookieStore.has("rogue_lang_chosen") ? null : suggestedLanguage(country);
   return (
     <html lang="en" suppressHydrationWarning className="dark">
       <head>
@@ -140,11 +144,13 @@ export default async function RootLayout({
         />
         <Providers>
           <CurrencyProvider initialCurrency={currency} rates={rates}>
+          <LanguagePromptProvider initialCode={promptLanguage}>
             {children}
             <TelegramFloat />
             <GoogleTranslate />
-            <LanguageSuggest country={country} />
+            <LanguageSuggest />
             <Toaster />
+          </LanguagePromptProvider>
           </CurrencyProvider>
         </Providers>
       </body>

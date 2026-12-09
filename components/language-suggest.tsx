@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useMemo, useState, useSyncExternalStore } from "react";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,35 +11,54 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { chooseLanguage, LANG_CHOSEN_COOKIE, rememberLanguageChoice } from "@/components/language-picker";
+import { chooseLanguage, rememberLanguageChoice } from "@/components/language-picker";
 import { suggestedLanguage } from "@/lib/i18n/geo";
 import { languageByCode } from "@/lib/i18n/languages";
 
 const noSubscribe = () => () => {};
 
+type PromptState = { code: string | null; dismissed: boolean; close: () => void };
+const LanguagePromptContext = createContext<PromptState>({ code: null, dismissed: true, close: () => {} });
+
 /**
- * Which language to offer, or null: only on a visitor's first visit (no
- * language picked, never asked before), never in the admin panel.
- * `?country=FR` previews the prompt for another country.
+ * Holds the language to offer this visitor (worked out on the server from the
+ * IP country and their cookies), so the prompt and anything that should wait
+ * for it (the announcement popup) agree from the first paint.
  */
-function pendingSuggestion(country: string | null): string | null {
-  if (location.pathname.startsWith("/ozymandias")) return null;
-  const c = document.cookie;
-  const preview = new URLSearchParams(location.search).get("country");
-  if (!preview && (/(?:^|;\s*)googtrans=/.test(c) || new RegExp(`(?:^|;\\s*)${LANG_CHOSEN_COOKIE}=`).test(c))) return null;
-  return suggestedLanguage(preview ?? country);
+export function LanguagePromptProvider({ initialCode, children }: { initialCode: string | null; children: React.ReactNode }) {
+  const [dismissed, setDismissed] = useState(false);
+  const value = useMemo(() => ({ code: initialCode, dismissed, close: () => setDismissed(true) }), [initialCode, dismissed]);
+  return <LanguagePromptContext.Provider value={value}>{children}</LanguagePromptContext.Provider>;
+}
+
+/** `?country=FR` previews the prompt for another country. Never in the admin panel. */
+function previewOrBlocked(): string | null {
+  if (location.pathname.startsWith("/ozymandias")) return "blocked";
+  return suggestedLanguage(new URLSearchParams(location.search).get("country"));
+}
+
+/** The language being offered right now, or null (answered, none to offer, or admin panel). */
+function useOfferedLanguage(): string | null {
+  const { code, dismissed } = useContext(LanguagePromptContext);
+  const override = useSyncExternalStore(noSubscribe, previewOrBlocked, () => null);
+  if (dismissed || override === "blocked") return null;
+  return override ?? code;
+}
+
+/** True while the "view the site in …?" prompt is waiting for an answer. */
+export function useLanguagePromptOpen(): boolean {
+  return useOfferedLanguage() !== null;
 }
 
 /** First visit from abroad: "View the site in Français?" based on the visitor's country (IP). */
-export function LanguageSuggest({ country }: { country: string | null }) {
-  const code = useSyncExternalStore(noSubscribe, () => pendingSuggestion(country), () => null);
-  const [closed, setClosed] = useState(false);
-  const lang = languageByCode(code);
-  if (!code || !lang || closed) return null;
+export function LanguageSuggest() {
+  const { close } = useContext(LanguagePromptContext);
+  const lang = languageByCode(useOfferedLanguage());
+  if (!lang) return null;
 
   const keepEnglish = () => {
     rememberLanguageChoice();
-    setClosed(true);
+    close();
   };
 
   return (
