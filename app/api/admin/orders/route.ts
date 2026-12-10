@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 import { cookies } from "next/headers";
@@ -19,14 +19,26 @@ async function requireAdmin() {
   return verifyAdminSession(token);
 }
 
-export async function GET() {
+/** "%term%" for ILIKE, with the term's own % and _ taken literally. */
+function likePattern(q: string): string {
+  return `%${q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+}
+
+export async function GET(req: NextRequest) {
   const admin = await requireAdmin();
   if (!admin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
+  // ?q=: search every order (not just the latest 200) by Order ID, our id,
+  // customer email, product or link, so an ID a customer pastes is always found.
+  const q = (req.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 100);
+  const like = q.length >= 3 ? likePattern(q) : null;
+  const emailMatch = (userIdCol: unknown) =>
+    sql`${userIdCol} in (select u.id from "user" u where u.email ilike ${like})`;
+
   // So failing boosting orders and progress are current when the admin looks.
-  await refreshOpenBoostingOrders(25).catch((err) => console.error("[Admin orders] boosting refresh failed", err));
+  if (!like) await refreshOpenBoostingOrders(25).catch((err) => console.error("[Admin orders] boosting refresh failed", err));
 
   const [marketplaceRows, boostingOrders] = await Promise.all([
     db
@@ -52,6 +64,12 @@ export async function GET() {
       .innerJoin(listing, eq(order.listingId, listing.id))
       .innerJoin(supplier, eq(listing.supplierId, supplier.id))
       .innerJoin(user, eq(order.userId, user.id))
+      .where(
+        like
+          ? sql`(${order.id} ilike ${like} or ${user.email} ilike ${like} or ${listing.title} ilike ${like}
+              or exists (select 1 from supplier_order so where so.order_id = "order"."id" and so.external_id ilike ${like}))`
+          : undefined,
+      )
       .orderBy(desc(order.createdAt))
       .limit(200),
     db
@@ -71,6 +89,12 @@ export async function GET() {
         viaApi: sql<boolean>`(${boostingOrder.apiKeyId} IS NOT NULL)`,
       })
       .from(boostingOrder)
+      .where(
+        like
+          ? sql`(${boostingOrder.id} ilike ${like} or cast(${boostingOrder.externalOrderId} as text) ilike ${like}
+              or ${boostingOrder.link} ilike ${like} or ${boostingOrder.serviceName} ilike ${like} or ${emailMatch(boostingOrder.userId)})`
+          : undefined,
+      )
       .orderBy(desc(boostingOrder.createdAt))
       .limit(200),
   ]);
@@ -118,6 +142,7 @@ export async function GET() {
       })
       .from(proxyOrder)
       .innerJoin(user, eq(proxyOrder.userId, user.id))
+      .where(like ? sql`(${proxyOrder.id} ilike ${like} or ${proxyOrder.providerOrderId} ilike ${like} or ${user.email} ilike ${like})` : undefined)
       .orderBy(desc(proxyOrder.createdAt))
       .limit(200)
       .catch(() => []),
@@ -135,6 +160,11 @@ export async function GET() {
       })
       .from(otpOrder)
       .innerJoin(user, eq(otpOrder.userId, user.id))
+      .where(
+        like
+          ? sql`(${otpOrder.id} ilike ${like} or ${otpOrder.providerNumberId} ilike ${like} or ${otpOrder.number} ilike ${like} or ${user.email} ilike ${like})`
+          : undefined,
+      )
       .orderBy(desc(otpOrder.createdAt))
       .limit(200)
       .catch(() => []),

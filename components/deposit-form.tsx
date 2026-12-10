@@ -3,7 +3,7 @@
 import { plainError } from "@/lib/plain-error";
 
 import { useState, useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Segmented } from "@/components/ui/segmented";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -109,16 +109,20 @@ export function DepositForm({
   const [loading, setLoading] = useState(false);
   const [fkCurrency, setFkCurrency] = useState<"USD" | "RUB">(currency === "RUB" ? "RUB" : "USD");
   const [fkSender, setFkSender] = useState("");
-  const [fkStarted, setFkStarted] = useState<FkOpen | null | undefined>(undefined);
   const [checking, setChecking] = useState(false);
-  // An FKWallet top-up still waiting for its transfer (survives a reload).
+  // An FKWallet top-up still waiting for its transfer. Asked from the server each
+  // time the page opens (never an old copy), and updated here when it starts,
+  // is cancelled or is paid.
+  const queryClient = useQueryClient();
   const { data: fkSaved } = useQuery({
     queryKey: ["fkwallet-open"],
     enabled: methods.includes("fkwallet"),
-    queryFn: async () => ((await (await fetch("/api/wallet/deposit/fkwallet-check")).json()).open ?? null) as FkOpen | null,
-    staleTime: Infinity,
+    queryFn: async () => ((await (await fetch("/api/wallet/deposit/fkwallet-check", { cache: "no-store" })).json()).open ?? null) as FkOpen | null,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
-  const fkOpen = fkStarted === undefined ? fkSaved ?? null : fkStarted;
+  const fkOpen = fkSaved ?? null;
+  const setFkStarted = (v: FkOpen | null) => queryClient.setQueryData(["fkwallet-open"], v);
 
   // Crypto and WebMoney: foreign visitors (by IP, or by the language they picked)
   // enter their own currency, converted at today's dollar rate + the markup.
@@ -325,15 +329,16 @@ export function DepositForm({
 
   async function cancelFkTopUp() {
     if (!fkOpen) return;
-    if (!window.confirm("Cancel this top-up? If you've already sent the money, tap \"I've paid\" instead.")) return;
     try {
-      await fetch("/api/wallet/deposit/fkwallet-check", {
+      const res = await fetch("/api/wallet/deposit/fkwallet-check", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ depositId: fkOpen.depositId }),
       });
+      if (!res.ok) throw new Error();
     } catch {
-      // Closing the screen still lets them start again; a new top-up replaces the old one.
+      toast.error("We couldn't cancel it. Check your connection and try again.");
+      return;
     }
     setFkStarted(null);
     toast.success("Top-up cancelled.");
@@ -580,7 +585,10 @@ function CopyRow({ label, value, big = false }: { label: string; value: string; 
 }
 
 /** Where to send an FKWallet transfer, and the "I've paid" button. */
-function FkInstructions({ open, checking, onCheck, onCancel }: { open: FkOpen; checking: boolean; onCheck: () => void; onCancel: () => void }) {
+function FkInstructions({ open, checking, onCheck, onCancel }: { open: FkOpen; checking: boolean; onCheck: () => void; onCancel: () => Promise<void> }) {
+  // Two taps to cancel (no browser popup: some in-app browsers block them).
+  const [confirming, setConfirming] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[0.8125rem] leading-relaxed text-muted-foreground">
@@ -603,8 +611,26 @@ function FkInstructions({ open, checking, onCheck, onCancel }: { open: FkOpen; c
           "I've paid"
         )}
       </Button>
-      <Button type="button" variant="outline" size="lg" className="w-full" disabled={checking} onClick={onCancel}>
-        Cancel top-up
+      {confirming && (
+        <p className="text-center text-xs text-muted-foreground">
+          Already sent the money? Tap &ldquo;I&apos;ve paid&rdquo; instead.
+        </p>
+      )}
+      <Button
+        type="button"
+        variant={confirming ? "destructive" : "outline"}
+        size="lg"
+        className="w-full"
+        disabled={checking || cancelling}
+        onClick={async () => {
+          if (!confirming) return setConfirming(true);
+          setCancelling(true);
+          await onCancel();
+          setCancelling(false);
+          setConfirming(false);
+        }}
+      >
+        {cancelling ? "Cancelling…" : confirming ? "Tap again to cancel this top-up" : "Cancel top-up"}
       </Button>
     </div>
   );

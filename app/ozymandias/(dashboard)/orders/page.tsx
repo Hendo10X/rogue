@@ -183,6 +183,31 @@ export default function AdminOrdersPage() {
     fetchOrders();
   }, []);
 
+  // The list holds the latest 200 orders; a search also asks the server, so an
+  // older order is found by its Order ID (or email, product…) too.
+  const searchTerm = query.trim();
+  useEffect(() => {
+    if (searchTerm.length < 3) return;
+    const ctrl = new AbortController();
+    const t = setTimeout(() => {
+      fetch(`/api/admin/orders?q=${encodeURIComponent(searchTerm)}`, { signal: ctrl.signal })
+        .then((r) => r.json())
+        .then((found) => {
+          if (!Array.isArray(found) || found.length === 0) return;
+          setOrders((prev) => {
+            const seen = new Set(prev.map((o) => `${o.type}:${o.id}`));
+            const extra = (found as OrderRow[]).filter((o) => !seen.has(`${o.type}:${o.id}`));
+            return extra.length ? [...prev, ...extra] : prev;
+          });
+        })
+        .catch(() => {});
+    }, 400);
+    return () => {
+      clearTimeout(t);
+      ctrl.abort();
+    };
+  }, [searchTerm]);
+
   async function handleFulfill() {
     if (!fulfillingOrder) return;
     if (!credentials.trim()) {
