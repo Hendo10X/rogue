@@ -269,6 +269,11 @@ website_rate_per_1000 = the public website price (for reference)`}</Code>
     "status": "processing"
   }
 }`}</Code>
+              <p className="text-sm text-muted-foreground">
+                <code>transaction_id</code> is the order&apos;s <b>Order ID</b>, the same one shown on the Orders page of
+                your Rogue account. Show it to your customers, and quote it to Rogue support when you report a problem
+                with an order: we find the order with it straight away. Every order endpoint returns it.
+              </p>
             </section>
 
             {/* Order status */}

@@ -287,7 +287,7 @@ export default function AdminOrdersPage() {
         <label className="relative flex items-center md:w-80">
           <HugeiconsIcon icon={Search01Icon} strokeWidth={2} className="pointer-events-none absolute left-4 size-4 text-muted-foreground" />
           <Input
-            placeholder="Search by ID, email, product…"
+            placeholder="Search by Order ID, email, product…"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             className="h-10 rounded-full pl-10"
@@ -300,7 +300,7 @@ export default function AdminOrdersPage() {
           <TableHeader>
             <TableRow >
               <TableHead>Type</TableHead>
-              <TableHead>Txn ID</TableHead>
+              <TableHead>Order ID</TableHead>
               <TableHead>User</TableHead>
               <TableHead>Product / Service</TableHead>
               <TableHead>Status</TableHead>
