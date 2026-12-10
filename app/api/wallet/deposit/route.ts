@@ -6,10 +6,11 @@ import { getOrCreateWallet } from "@/lib/wallet";
 import { db } from "@/db/drizzle";
 import { deposit } from "@/db/schema";
 import { getForeignUSDtoNGNRate, getRates } from "@/lib/currency";
-import { fkAmount, fkRef, fkwalletEnabled, fkwalletPayTo, isFkCurrency, normalizeWallet } from "@/lib/fkwallet";
+import { fkAmount, fkRef, fkwalletPayTo, isFkCurrency, normalizeWallet } from "@/lib/fkwallet";
+import { availableGateways } from "@/lib/payment-gateways";
 import { and, eq } from "drizzle-orm";
-import { createNowpaymentsInvoice, nowpaymentsEnabled } from "@/lib/nowpayments";
-import { newPaymentNo, webmoneyEnabled, webmoneyForm, wmInvoiceRef, wmOrderNumber } from "@/lib/webmoney";
+import { createNowpaymentsInvoice } from "@/lib/nowpayments";
+import { newPaymentNo, webmoneyForm, wmInvoiceRef, wmOrderNumber } from "@/lib/webmoney";
 
 /** Crypto starts higher: NOWPayments' coin minimums sit around a few dollars. */
 const CRYPTO_MIN_NGN = 5000;
@@ -38,15 +39,11 @@ export async function POST(req: NextRequest) {
 
   // Crypto is NOWPayments now (Plisio was removed after its Nov 2026 security incident).
   const provider = body.provider;
-  const available =
-    provider === "korapay" ||
-    provider === "flutterwave" ||
-    (provider === "nowpayments" && nowpaymentsEnabled()) ||
-    (provider === "webmoney" && webmoneyEnabled()) ||
-    (provider === "fkwallet" && fkwalletEnabled());
+  // Set up and not switched off in admin (manual transfers don't come through here).
+  const available = provider !== "manual" && (await availableGateways()).some((g) => g === provider);
   if (!available) {
     return NextResponse.json(
-      { error: "That payment method isn't available. Please pay by card or bank transfer." },
+      { error: "That payment method is switched off right now. Please choose another." },
       { status: 400 }
     );
   }

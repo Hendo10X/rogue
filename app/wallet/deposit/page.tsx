@@ -11,9 +11,7 @@ import { isAdminEmail } from "@/lib/admin-emails";
 import { PageHeader } from "@/components/page-header";
 import { DepositForm } from "@/components/deposit-form";
 import { getManualFunding } from "@/lib/manual-funding";
-import { nowpaymentsEnabled } from "@/lib/nowpayments";
-import { webmoneyEnabled } from "@/lib/webmoney";
-import { fkwalletEnabled } from "@/lib/fkwallet";
+import { availableGateways } from "@/lib/payment-gateways";
 import { foreignRateMarkup } from "@/lib/currency";
 import { claimReferralFromRequest } from "@/lib/referral-claim";
 
@@ -48,10 +46,10 @@ export default async function DepositPage() {
       >
         <PageHeader
           title="Fund your wallet"
-          description="Top up by card or bank transfer, crypto, WebMoney, FKWallet or a manual bank transfer. Your balance pays for every order."
+          description="Top up your wallet with any of the methods below. Your balance pays for every order."
         />
         <div className="w-full max-w-xl">
-          <DepositForm manualFunding={manualFunding} optional={{ nowpayments: nowpaymentsEnabled(), webmoney: webmoneyEnabled(), fkwallet: fkwalletEnabled() }} foreignMarkup={foreignRateMarkup()} />
+          <DepositForm manualFunding={manualFunding} methods={await availableGateways()} foreignMarkup={foreignRateMarkup()} />
         </div>
       </DashboardShell>
   );

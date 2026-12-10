@@ -10,6 +10,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { AdminEmailsManager } from "@/components/admin/admin-emails-manager";
 import { ManualFundingForm } from "@/components/admin/manual-funding-form";
+import { GatewaySwitches } from "@/components/admin/gateway-switches";
 import { ProxySettings } from "@/components/admin/proxy-settings";
 import { ProxyOrders } from "@/components/admin/proxy-orders";
 import { OtpSettings } from "@/components/admin/otp-settings";
@@ -173,6 +174,7 @@ export default function AdminSettingsPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         <AdminEmailsManager />
+        <GatewaySwitches />
         <ManualFundingForm />
         <ProxySettings />
         <ProxyOrders />
