@@ -109,3 +109,22 @@ export async function POST(req: NextRequest) {
   });
   return NextResponse.json({ status: "credited", amount: Number(dep.amount) });
 }
+
+/** Cancel: closes the customer's open FKWallet top-up so the page goes back to normal. */
+export async function DELETE(req: NextRequest) {
+  const session = await auth.api.getSession({ headers: await headers() });
+  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const body = (await req.json().catch(() => ({}))) as { depositId?: string };
+  await db
+    .update(deposit)
+    .set({ status: "cancelled" })
+    .where(
+      and(
+        eq(deposit.id, String(body.depositId ?? "")),
+        eq(deposit.userId, session.user.id),
+        eq(deposit.provider, "fkwallet"),
+        eq(deposit.status, "pending"),
+      ),
+    );
+  return NextResponse.json({ ok: true });
+}

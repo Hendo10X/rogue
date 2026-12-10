@@ -323,6 +323,22 @@ export function DepositForm({
     }
   }
 
+  async function cancelFkTopUp() {
+    if (!fkOpen) return;
+    if (!window.confirm("Cancel this top-up? If you've already sent the money, tap \"I've paid\" instead.")) return;
+    try {
+      await fetch("/api/wallet/deposit/fkwallet-check", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ depositId: fkOpen.depositId }),
+      });
+    } catch {
+      // Closing the screen still lets them start again; a new top-up replaces the old one.
+    }
+    setFkStarted(null);
+    toast.success("Top-up cancelled.");
+  }
+
   async function checkFkPayment() {
     if (!fkOpen) return;
     setChecking(true);
@@ -443,7 +459,7 @@ export function DepositForm({
           </div>
         </div>
       ) : provider === "fkwallet" && fkOpen ? (
-        <FkInstructions open={fkOpen} checking={checking} onCheck={checkFkPayment} onRestart={() => setFkStarted(null)} />
+        <FkInstructions open={fkOpen} checking={checking} onCheck={checkFkPayment} onCancel={cancelFkTopUp} />
       ) : (
         <div className="flex flex-col">
           <div className="flex flex-col gap-3">
@@ -564,7 +580,7 @@ function CopyRow({ label, value, big = false }: { label: string; value: string; 
 }
 
 /** Where to send an FKWallet transfer, and the "I've paid" button. */
-function FkInstructions({ open, checking, onCheck, onRestart }: { open: FkOpen; checking: boolean; onCheck: () => void; onRestart: () => void }) {
+function FkInstructions({ open, checking, onCheck, onCancel }: { open: FkOpen; checking: boolean; onCheck: () => void; onCancel: () => void }) {
   return (
     <div className="flex flex-col gap-3">
       <p className="text-[0.8125rem] leading-relaxed text-muted-foreground">
@@ -587,9 +603,9 @@ function FkInstructions({ open, checking, onCheck, onRestart }: { open: FkOpen; 
           "I've paid"
         )}
       </Button>
-      <button type="button" onClick={onRestart} className="text-xs text-muted-foreground underline-offset-2 hover:underline">
-        Start a new top-up instead
-      </button>
+      <Button type="button" variant="outline" size="lg" className="w-full" disabled={checking} onClick={onCancel}>
+        Cancel top-up
+      </Button>
     </div>
   );
 }
