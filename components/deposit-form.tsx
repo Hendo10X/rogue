@@ -20,7 +20,7 @@ import type { ManualFunding } from "@/lib/manual-funding";
 type PaymentProvider = "korapay" | "flutterwave" | "nowpayments" | "webmoney" | "fkwallet" | "manual";
 
 /** Gateways that only show once their keys are set on the server. */
-export type OptionalMethods = { nowpayments: boolean; webmoney: boolean; fkwallet?: boolean };
+export type { PaymentProvider };
 
 /** An FKWallet top-up waiting for the customer's transfer. */
 type FkOpen = { depositId: string; amount: number; payTo: string; payAmount: string; payCurrency: "USD" | "RUB"; sender: string };
@@ -88,24 +88,23 @@ function niceRound(n: number): number {
 
 export function DepositForm({
   manualFunding,
-  optional = { nowpayments: false, webmoney: false },
+  methods,
   foreignMarkup = 150,
 }: {
   manualFunding: ManualFunding;
-  optional?: OptionalMethods;
+  /** The ways to pay that are set up and switched on in admin. */
+  methods: PaymentProvider[];
   /** ₦ added to the dollar rate for crypto and WebMoney top-ups. */
   foreignMarkup?: number;
 }) {
-  const options = PAYMENT_OPTIONS.filter((o) =>
-    o.value === "nowpayments" || o.value === "webmoney" || o.value === "fkwallet" ? !!optional[o.value] : true,
-  );
+  const options = PAYMENT_OPTIONS.filter((o) => methods.includes(o.value));
   const router = useRouter();
   const { currency, convert, rates } = useCurrency();
   const language = useSiteLanguage();
   const [amount, setAmount] = useState("");
   // Visitors outside Nigeria start on crypto, the method they can actually use.
   const [provider, setProvider] = useState<PaymentProvider>(
-    currency !== "NGN" && optional.nowpayments ? "nowpayments" : "korapay",
+    currency !== "NGN" && methods.includes("nowpayments") ? "nowpayments" : options[0]?.value ?? "korapay",
   );
   const [loading, setLoading] = useState(false);
   const [fkCurrency, setFkCurrency] = useState<"USD" | "RUB">(currency === "RUB" ? "RUB" : "USD");
@@ -115,7 +114,7 @@ export function DepositForm({
   // An FKWallet top-up still waiting for its transfer (survives a reload).
   const { data: fkSaved } = useQuery({
     queryKey: ["fkwallet-open"],
-    enabled: !!optional.fkwallet,
+    enabled: methods.includes("fkwallet"),
     queryFn: async () => ((await (await fetch("/api/wallet/deposit/fkwallet-check")).json()).open ?? null) as FkOpen | null,
     staleTime: Infinity,
   });
@@ -351,6 +350,14 @@ export function DepositForm({
     } finally {
       setChecking(false);
     }
+  }
+
+  if (options.length === 0) {
+    return (
+      <div className="surface rounded-3xl p-6 text-[0.8125rem] leading-relaxed text-muted-foreground">
+        Wallet top-ups are paused for a short while. Please check back soon, or contact support.
+      </div>
+    );
   }
 
   return (

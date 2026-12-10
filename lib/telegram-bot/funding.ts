@@ -2,6 +2,7 @@ import { db } from "@/db/drizzle";
 import { deposit } from "@/db/schema";
 import { getOrCreateWallet } from "@/lib/wallet";
 import { getManualFunding, type ManualFunding } from "@/lib/manual-funding";
+import { getGatewaysOff } from "@/lib/payment-gateways";
 import { SITE_URL } from "@/lib/site";
 
 export const MIN_FUND = 1000;
@@ -20,9 +21,15 @@ export const FUND_METHODS: { id: FundMethod; label: string; note: string; env: s
   { id: "flutterwave", label: "💳 Card / transfer / USSD (Flutterwave)", note: "card, transfer or USSD", env: "FLUTTERWAVE_SECRET_KEY" },
 ];
 
-/** Methods that have their keys set. */
-export function availableFundMethods() {
-  return FUND_METHODS.filter((m) => !!process.env[m.env]?.trim());
+/** Methods that have their keys set and aren't switched off in admin. */
+export async function availableFundMethods() {
+  const off = await getGatewaysOff();
+  return FUND_METHODS.filter((m) => !!process.env[m.env]?.trim() && !off.includes(m.id));
+}
+
+/** Whether manual bank transfers are switched on in admin. */
+export async function manualFundingOn(): Promise<boolean> {
+  return !(await getGatewaysOff()).includes("manual");
 }
 
 type Customer = { userId: string; email: string; name: string };
