@@ -10,13 +10,20 @@ export interface SupplierConfig {
 }
 
 export async function fetchSupplierProducts(
-  config: SupplierConfig
+  config: SupplierConfig,
+  /** live: skip the 60s cache and give up after timeoutMs (used just before a sale). */
+  opts: { live?: boolean; timeoutMs?: number } = {}
 ): Promise<SupplierProductsResponse> {
   if (isAccszone(config.baseUrl)) {
     return { status: "success", categories: [{ id: "accszone", name: "AccsZone", products: await fetchAccszoneProducts(config.apiKey) }] };
   }
   const url = `${config.baseUrl}/api/products.php?api_key=${config.apiKey}`;
-  const res = await fetch(url, { next: { revalidate: 60 } });
+  const res = await fetch(
+    url,
+    opts.live
+      ? { cache: "no-store", signal: AbortSignal.timeout(opts.timeoutMs ?? 6000) }
+      : { next: { revalidate: 60 } }
+  );
   if (!res.ok) throw new Error(`Supplier fetch failed: ${res.status}`);
   return res.json() as Promise<SupplierProductsResponse>;
 }

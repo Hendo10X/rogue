@@ -29,8 +29,9 @@ import {
   alertSupplierInsufficientBalance,
   isInsufficientBalanceError,
 } from "@/lib/suppliers/balance-alert";
-import { isProductGoneError } from "@/lib/suppliers/errors";
+import { isOutOfStockError, isProductGoneError } from "@/lib/suppliers/errors";
 import { hideGoneListing } from "@/lib/suppliers/gone";
+import { setListingStock, supplierStockShortfall } from "@/lib/suppliers/stock";
 
 export type PurchaseBody = { listingSlug: string; quantity: number; coupon?: string };
 
@@ -97,6 +98,16 @@ export async function purchaseListing(userId: string, body: PurchaseBody): Promi
         { error: "Supplier not configured" },
         { status: 500 }
       );
+    }
+
+    // Our stock can be up to a sync behind: ask the supplier before charging.
+    const shortfall = await supplierStockShortfall(
+      { baseUrl: sup.apiUrl, apiKey: sup.apiKey },
+      list,
+      quantity
+    );
+    if (shortfall) {
+      return NextResponse.json({ error: shortfall }, { status: 400 });
     }
   }
 
@@ -435,6 +446,7 @@ export async function purchaseListing(userId: string, body: PurchaseBody): Promi
 
     // Stop the next customer hitting the same wall.
     if (isProductGoneError(errMsg)) await hideGoneListing(list.id);
+    else if (isOutOfStockError(errMsg)) await setListingStock(list.id, 0);
 
     await db
       .update(order)

@@ -32,8 +32,9 @@ import {
   alertSupplierInsufficientBalance,
   isInsufficientBalanceError,
 } from "@/lib/suppliers/balance-alert";
-import { isProductGoneError } from "@/lib/suppliers/errors";
+import { isOutOfStockError, isProductGoneError } from "@/lib/suppliers/errors";
 import { hideGoneListing } from "@/lib/suppliers/gone";
+import { setListingStock, supplierStockShortfall } from "@/lib/suppliers/stock";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -102,6 +103,14 @@ export async function POST(
       "This log isn't available for automated delivery.",
     );
   }
+
+  // Our stock can be up to a sync behind: ask the supplier before charging.
+  const shortfall = await supplierStockShortfall(
+    { baseUrl: sup.apiUrl, apiKey: sup.apiKey },
+    list,
+    quantity,
+  );
+  if (shortfall) return ApiErrors.badRequest(shortfall);
 
   const [apiMarkup, rate] = await Promise.all([
     getApiMarkupPercent("logs"),
@@ -268,6 +277,8 @@ export async function POST(
       /* best effort */
     }
     if (isProductGoneError(msg)) await hideGoneListing(list.id);
+    // Sold out at the supplier: show it as out of stock until the next sync.
+    else if (isOutOfStockError(msg)) await setListingStock(list.id, 0);
     // The supplier saying "insufficient balance" means EVERY order will now
     // fail until the admin tops up — tell them immediately (rate-limited).
     if (isInsufficientBalanceError(msg)) {
