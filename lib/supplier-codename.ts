@@ -2,6 +2,8 @@
  * Customers (and API resellers) never see which supplier a log comes from,
  * only a codename. Admin pages keep the real names.
  */
+import { isInsufficientBalanceError, isOutOfStockError } from "@/lib/suppliers/errors";
+
 const KNOWN: Record<string, string> = {
   shopviaclone: "Atlas",
   acctshop: "Nova",
@@ -20,7 +22,9 @@ export function supplierCodename(name?: string | null): string {
 
 /** Generic wording for a supplier failure, safe to show a customer or reseller. */
 export function publicSupplierError(raw: string): string {
-  if (/insufficient|balance|fund/i.test(raw)) return "This item is temporarily unavailable.";
+  // Checked first: some suppliers answer in Vietnamese, which the English checks below miss.
+  if (isOutOfStockError(raw)) return "This item is out of stock.";
+  if (/insufficient|balance|fund/i.test(raw) || isInsufficientBalanceError(raw)) return "This item is temporarily unavailable.";
   if (/stock|sold out|not enough|unavailable/i.test(raw)) return "This item is out of stock.";
   if (/link|url|username|invalid/i.test(raw)) return "The supplier couldn't accept this order. Check the link and try again.";
   return "The order couldn't be completed right now.";

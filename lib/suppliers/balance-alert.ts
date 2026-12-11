@@ -162,8 +162,6 @@ export async function alertSupplierInsufficientBalance(args: {
   }
 }
 
-/** True when a supplier error message means "no money left with them". */
-export function isInsufficientBalanceError(message: string): boolean {
-  return /insufficient\s+balance|not\s+enough\s+balance|top\s*up/i.test(message);
-}
+// Pure, so it lives with the other readers of supplier errors (no database there).
+export { isInsufficientBalanceError } from "./errors";
 

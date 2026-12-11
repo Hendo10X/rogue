@@ -33,13 +33,42 @@ export function isProductGoneError(raw: string): boolean {
   );
 }
 
+/**
+ * The supplier has fewer left than we asked for. AcctShop says this in
+ * Vietnamese: "Số lượng còn lại trong hệ thống không đủ" (the quantity left in
+ * the system isn't enough). "Số dư không đủ" is a different thing (our balance
+ * with them is too low) and must not match here.
+ */
+export function isOutOfStockError(raw: string): boolean {
+  const msg = supplierMessage(raw);
+  return (
+    /out of stock|sold out|(not enough|insufficient)\s+(stock|quantity|items?|accounts?)|(stock|quantity).{0,30}(not enough|insufficient|exceeds?)/i.test(msg) ||
+    // "Số lượng" = quantity, "hết hàng" = out of stock, "kho" = stock room.
+    // (kho must be a word of its own: "tài khoản", account, starts with it too.)
+    (/số lượng.{0,60}không (còn )?đủ|không đủ số lượng|hết hàng|(?<!\p{L})kho(?!\p{L}).{0,30}(không đủ|đã hết)/iu.test(msg) &&
+      !isInsufficientBalanceError(msg))
+  );
+}
+
 /** Short wording for the admin's order list. */
 export function adminSupplierError(raw: string): string {
   if (isProductGoneError(raw)) return "Product no longer available";
+  if (isOutOfStockError(raw)) return "Out of stock";
+  if (isInsufficientBalanceError(raw)) return "Insufficient balance";
   const msg = supplierMessage(raw);
   if (!msg || msg.startsWith("{") || msg.startsWith("<")) {
     const code = raw.match(/^Supplier HTTP (\d+)/)?.[1];
     return code ? `Supplier error (${code})` : "Unexpected supplier response";
   }
   return msg.length > 100 ? `${msg.slice(0, 100)}…` : msg;
+}
+
+/** True when a supplier error message means "no money left with them". */
+export function isInsufficientBalanceError(message: string): boolean {
+  const msg = supplierMessage(message);
+  return (
+    /insufficient\s+balance|not\s+enough\s+balance|top\s*up/i.test(msg) ||
+    // "Số dư không đủ" is Vietnamese for "balance not enough".
+    /số dư.{0,40}không (còn )?đủ/iu.test(msg)
+  );
 }
