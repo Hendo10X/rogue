@@ -6,6 +6,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Delete02Icon, FileUploadIcon, Loading03Icon, Upload04Icon } from "@hugeicons/core-free-icons";
 
 import { Button } from "@/components/ui/button";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Textarea } from "@/components/ui/textarea";
 import {
   AlertDialog,
@@ -86,7 +87,6 @@ export function ManualLogUploader({
   }
 
   async function clearUnsold() {
-    if (!window.confirm("Remove every unsold log from this listing? Sold logs are kept.")) return;
     setBusy("clear");
     try {
       const res = await fetch(`/api/admin/listings/${listingId}/logs`, { method: "DELETE" });
@@ -168,16 +168,16 @@ export function ManualLogUploader({
           </div>
 
           <AlertDialogFooter className="gap-2 sm:justify-between">
-            <Button
-              type="button"
-              variant="destructive"
+            <ConfirmButton
+              variant="outline"
               size="sm"
               disabled={busy !== null || !counts?.available}
-              onClick={() => void clearUnsold()}
+              confirmLabel="Tap again to clear unsold"
+              onConfirm={clearUnsold}
             >
               <HugeiconsIcon icon={busy === "clear" ? Loading03Icon : Delete02Icon} className={busy === "clear" ? "animate-spin" : undefined} />
               Clear unsold
-            </Button>
+            </ConfirmButton>
             <div className="flex gap-2">
               <AlertDialogCancel>Close</AlertDialogCancel>
               <Button type="button" disabled={busy !== null || lines.length === 0} onClick={() => void upload()}>
