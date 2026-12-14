@@ -73,7 +73,8 @@ const FACEBOOK_CATEGORY_ID = 22;
 
 type AzListing = { id: number; title: string; price: string; available_stock: number; description?: string | null; subcategory?: { id?: number } | null };
 type AzRef = { id: number; slug: string };
-type AzRefPage = { success?: boolean; data?: AzRef[]; meta?: { current_page: number; last_page: number } };
+// /categories answers with data: [...], /categories/{id}/subcategories with data: { subcategories: [...] }.
+type AzRefPage = { success?: boolean; data?: AzRef[] | { subcategories?: AzRef[] }; meta?: { current_page: number; last_page: number } };
 type AzPage = { success?: boolean; data?: AzListing[]; meta?: { current_page: number; last_page: number }; error_code?: string; message?: string };
 
 const ENTITIES: Record<string, string> = {
@@ -148,7 +149,9 @@ async function readRefs(apiKey: string, path: string): Promise<AzRef[]> {
   for (let page = 1; page <= 10; page++) {
     const r = await catalogue<AzRefPage>(apiKey, `${path}?per_page=100&page=${page}`);
     if (r.status >= 400 || !r.body.success) throw new Error(`AccsZone categories failed (${r.status})`);
-    all.push(...(r.body.data ?? []));
+    const data = r.body.data;
+    const rows = Array.isArray(data) ? data : Array.isArray(data?.subcategories) ? data.subcategories : [];
+    all.push(...rows);
     const meta = r.body.meta;
     if (!meta || meta.current_page >= meta.last_page) break;
   }
