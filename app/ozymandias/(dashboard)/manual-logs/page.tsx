@@ -15,6 +15,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Field, FieldGroup, FieldLabel, FieldSet } from "@/components/ui/field";
 import { EmptyState, PageHeader, SectionLabel } from "@/components/page-header";
 import { ManualLogUploader } from "@/components/admin/manual-log-uploader";
+import { ConfirmButton } from "@/components/ui/confirm-button";
 
 type ManualLog = {
   id: string;
@@ -152,9 +153,20 @@ export default function ManualLogsPage() {
     }
   }
 
+  /** Deletion only works on switched-off logs, so switch them off first. */
+  async function switchOff(ids: string[]) {
+    for (const id of ids) {
+      await call(`/api/admin/listings/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "inactive" }),
+      });
+    }
+  }
+
   async function deleteLog(log: ManualLog) {
-    if (!window.confirm(`Delete "${log.title}" permanently? This can't be undone.`)) return;
     try {
+      if (log.status === "active") await switchOff([log.id]);
       const r = await call(`/api/admin/listings/${log.id}?permanent=1`, { method: "DELETE" });
       toast.success(removalMessage(r));
       setLogs((prev) => prev.filter((l) => l.id !== log.id));
@@ -164,9 +176,9 @@ export default function ManualLogsPage() {
     }
   }
 
-  async function deleteCategory(name: string) {
-    if (!window.confirm(`Delete the category "${name}" and all its logs permanently?`)) return;
+  async function deleteCategory(name: string, items: ManualLog[]) {
     try {
+      await switchOff(items.filter((l) => l.status === "active").map((l) => l.id));
       const r = await call(`/api/admin/listings/category?name=${encodeURIComponent(name)}`, { method: "DELETE" });
       toast.success(removalMessage(r));
       await load();
@@ -258,22 +270,22 @@ export default function ManualLogsPage() {
         <EmptyState title="No manual logs yet" description="Create one above, then upload its logs for instant delivery." />
       ) : (
         groups.map(([category, items]) => {
-          const allInactive = items.every((l) => l.status !== "active");
           return (
             <section key={category} className="flex flex-col gap-3">
               <div className="flex items-center justify-between gap-3 pl-1">
                 <SectionLabel>
                   {category} · {items.length}
                 </SectionLabel>
-                {category !== UNCATEGORISED && allInactive && (
-                  <Button
+                {category !== UNCATEGORISED && (
+                  <ConfirmButton
                     variant="ghost"
                     size="sm"
                     className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                    onClick={() => deleteCategory(category)}
+                    confirmLabel={`Tap again to delete all ${items.length}`}
+                    onConfirm={() => deleteCategory(category, items)}
                   >
                     Delete category
-                  </Button>
+                  </ConfirmButton>
                 )}
               </div>
               <div className="grid gap-3 md:grid-cols-2">
@@ -366,16 +378,15 @@ export default function ManualLogsPage() {
                             <Button variant="ghost" size="sm" onClick={() => setActive(log, !active)}>
                               {active ? "Deactivate" : "Activate"}
                             </Button>
-                            {!active && (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                onClick={() => deleteLog(log)}
-                              >
-                                Delete
-                              </Button>
-                            )}
+                            <ConfirmButton
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              confirmLabel="Tap again to delete"
+                              onConfirm={() => deleteLog(log)}
+                            >
+                              Delete
+                            </ConfirmButton>
                           </div>
                         </>
                       )}
