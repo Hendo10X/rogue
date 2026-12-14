@@ -54,6 +54,8 @@ function getPlatformIcon(platform: string) {
   if (p.includes("snapchat") || p.includes("snap")) return <span className="text-base leading-none">👻</span>;
   if (p.includes("discord")) return <span className="text-base leading-none">💬</span>;
   if (p.includes("linkedin")) return <span className="text-base leading-none">💼</span>;
+  if (p.includes("apple")) return <span className="text-base leading-none">🍎</span>;
+  if (p.includes("odnoklassniki")) return <span className="text-base leading-none">🟠</span>;
   if (p.includes("gmail") || p.includes("email") || p.includes("mail")) return <span className="text-base leading-none">📧</span>;
   if (p.includes("netflix") || p.includes("streaming")) return <span className="text-base leading-none">🎬</span>;
   if (p.includes("gaming") || p.includes("game")) return <span className="text-base leading-none">🎮</span>;
