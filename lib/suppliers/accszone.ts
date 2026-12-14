@@ -13,8 +13,13 @@ export function isAccszone(baseUrl: string | null | undefined): boolean {
   return (baseUrl ?? "").includes("accszone.com");
 }
 
-/** What to copy: a category or subcategory, and the platform it goes under. */
-const FILTERS: { query: string; category: string; platform?: string }[] = [
+/**
+ * What to copy: a category or subcategory, and the platform it goes under.
+ * `query` uses AccsZone's own ids; `cat`/`sub` use the names in AccsZone's
+ * web addresses (accszone.com/all_ads/<cat>/<sub>), looked up once per sync.
+ */
+type Filter = { query?: string; cat?: string; sub?: string; category: string; platform?: string };
+const FILTERS: Filter[] = [
   { query: "category_id=22", category: "Facebook" }, // platform worked out from the title
   { query: "subcategory_id=75", category: "Instagram Followers", platform: "instagram" },
   { query: "subcategory_id=31", category: "Aged Gmail USA", platform: "gmail" },
@@ -31,15 +36,44 @@ const FILTERS: { query: string; category: string; platform?: string }[] = [
   { query: "category_id=36", category: "Dating Apps", platform: "dating apps" },
   { query: "category_id=88", category: "Dating Apps", platform: "dating apps" },
   { query: "category_id=42", category: "Dating Apps", platform: "dating apps" },
+  // Added for Russian buyers. Platform names match the ones already on the site.
+  { cat: "odnoklassniki-okru", category: "Odnoklassniki", platform: "odnoklassniki" },
+  { cat: "threads-social-platform", category: "Threads", platform: "threads" },
+  { cat: "buy-telegram-accounts", category: "Telegram", platform: "Telegram" },
+  { cat: "buy-twitter-x-accounts", sub: "twitter-follower", category: "Twitter With Followers", platform: "twitter" },
+  { cat: "buy-apple-accounts", category: "Apple ID", platform: "apple id" },
+  // Every mail provider goes under the site's existing Mails platform.
+  ...[
+    ["buy-outlook-accounts", "Outlook / Hotmail"],
+    ["buy-yahoo-accounts", "Yahoo Mail"],
+    ["buy-aol-mail-accounts", "AOL Mail"],
+    ["buy-gmx-accounts", "GMX Mail"],
+    ["mail-ru-accounts", "Mail.ru"],
+    ["yandex-accounts", "Yandex Mail"],
+    ["rambler", "Rambler Mail"],
+    ["buy-protonmail-accounts", "ProtonMail"],
+    ["buy-zoho-mail-accounts", "Zoho Mail"],
+    ["att-mail-accounts", "AT&T Mail"],
+    ["buy-onet-pl-mail", "Onet.pl Mail"],
+    ["edu-mail-buy-worldwide", "EDU Mail"],
+    ["random-email", "Random Email"],
+  ].map(([cat, category]) => ({ cat, category, platform: "Mails" })),
 ];
 
-// These two Facebook subcategories get their own platform on the marketplace.
+// These Facebook subcategories get their own platform on the marketplace.
 const FACEBOOK_SUBCATEGORY_PLATFORMS: Record<number, string> = {
   195: "facebook with page",
   105: "facebook with followers",
 };
+const FACEBOOK_SUBCATEGORY_SLUG_PLATFORMS: Record<string, string> = {
+  "business-manager-with-verified-ads-accounts": "ads facebook",
+  "verified-marketplace-accounts": "marketplace facebook",
+};
+const FACEBOOK_CATEGORY_ID = 22;
 
 type AzListing = { id: number; title: string; price: string; available_stock: number; description?: string | null; subcategory?: { id?: number } | null };
+type AzRef = { id: number; slug: string };
+type AzRefPage = { success?: boolean; data?: AzRef[]; meta?: { current_page: number; last_page: number } };
 type AzPage = { success?: boolean; data?: AzListing[]; meta?: { current_page: number; last_page: number }; error_code?: string; message?: string };
 
 const ENTITIES: Record<string, string> = {
@@ -78,6 +112,8 @@ function scrub(text: string): string {
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+// The catalogue allows 15 requests a minute, so space them a little over 4s apart.
+const GAP_MS = 4100;
 
 async function call<T>(apiKey: string, path: string, init?: RequestInit): Promise<{ status: number; body: T; retryAfter: number }> {
   const res = await fetch(`${ACCSZONE_API}${path}`, {
@@ -91,21 +127,81 @@ async function call<T>(apiKey: string, path: string, init?: RequestInit): Promis
 }
 
 /**
- * Every in-stock listing in the chosen categories. Pages are read most-stock
- * first and stop at the first sold-out row, and requests are spaced ~2s apart
- * to stay under the 30-a-minute limit, so a full read takes a minute or two.
+ * Every in-stock listing in the chosen categories. Pages of 100 are read
+ * most-stock first and stop at the first sold-out row, and requests are spaced
+ * ~4s apart to stay under the 15-a-minute limit, so a full read takes 2–3 minutes.
  */
+/** A catalogue GET, spaced out and retried once after a 429. */
+async function catalogue<T>(apiKey: string, path: string) {
+  let r = await call<T>(apiKey, path);
+  if (r.status === 429) {
+    await sleep(Math.max(5, r.retryAfter) * 1000);
+    r = await call<T>(apiKey, path);
+  }
+  await sleep(GAP_MS);
+  if (r.status === 401 || r.status === 403) throw new Error("AccsZone rejected the API key");
+  return r;
+}
+
+async function readRefs(apiKey: string, path: string): Promise<AzRef[]> {
+  const all: AzRef[] = [];
+  for (let page = 1; page <= 10; page++) {
+    const r = await catalogue<AzRefPage>(apiKey, `${path}?per_page=100&page=${page}`);
+    if (r.status >= 400 || !r.body.success) throw new Error(`AccsZone categories failed (${r.status})`);
+    all.push(...(r.body.data ?? []));
+    const meta = r.body.meta;
+    if (!meta || meta.current_page >= meta.last_page) break;
+  }
+  return all;
+}
+
+// Category ids rarely change, so a warm server keeps them for a day.
+let idCache: { at: number; cats: Map<string, number>; subs: Map<string, number> } | null = null;
+
+/** Turns the address names in FILTERS into AccsZone's ids. Unknown names are skipped, not fatal. */
+async function resolveIds(apiKey: string) {
+  if (idCache && Date.now() - idCache.at < 24 * 3600_000) return idCache;
+  const cats = new Map((await readRefs(apiKey, "/categories")).map((c) => [c.slug, c.id]));
+  const subs = new Map<string, number>();
+  const parents = new Set(FILTERS.filter((f) => f.sub && f.cat).map((f) => f.cat!));
+  parents.add("buy-facebook-accounts");
+  for (const slug of parents) {
+    const id = slug === "buy-facebook-accounts" ? cats.get(slug) ?? FACEBOOK_CATEGORY_ID : cats.get(slug);
+    if (!id) continue;
+    for (const s of await readRefs(apiKey, `/categories/${id}/subcategories`)) subs.set(`${slug}/${s.slug}`, s.id);
+  }
+  idCache = { at: Date.now(), cats, subs };
+  return idCache;
+}
+
+function filterQuery(f: Filter, ids: { cats: Map<string, number>; subs: Map<string, number> }): string | null {
+  if (f.query) return f.query;
+  if (f.cat && f.sub) {
+    const id = ids.subs.get(`${f.cat}/${f.sub}`);
+    return id ? `subcategory_id=${id}` : null;
+  }
+  const id = f.cat ? ids.cats.get(f.cat) : undefined;
+  return id ? `category_id=${id}` : null;
+}
+
 export async function fetchAccszoneProducts(apiKey: string): Promise<SupplierProduct[]> {
   const out = new Map<string, SupplierProduct>();
+  const ids = await resolveIds(apiKey);
+  // Facebook subcategories (by id) that get their own platform, as well as the fixed ones above.
+  const fbPlatforms: Record<number, string> = { ...FACEBOOK_SUBCATEGORY_PLATFORMS };
+  for (const [slug, platform] of Object.entries(FACEBOOK_SUBCATEGORY_SLUG_PLATFORMS)) {
+    const id = ids.subs.get(`buy-facebook-accounts/${slug}`);
+    if (id) fbPlatforms[id] = platform;
+  }
   for (const f of FILTERS) {
-    for (let page = 1; page <= 40; page++) {
-      const path = `/listings?${f.query}&sort=available_stock&direction=desc&include=description&page=${page}`;
-      let r = await call<AzPage>(apiKey, path);
-      if (r.status === 429) {
-        await sleep(Math.max(5, r.retryAfter) * 1000);
-        r = await call<AzPage>(apiKey, path);
-      }
-      if (r.status === 401 || r.status === 403) throw new Error("AccsZone rejected the API key");
+    const query = filterQuery(f, ids);
+    if (!query) {
+      console.warn(`[AccsZone] no category found for ${f.cat}${f.sub ? "/" + f.sub : ""}; skipped`);
+      continue;
+    }
+    for (let page = 1; page <= 20; page++) {
+      const path = `/listings?${query}&sort=available_stock&direction=desc&include=description&per_page=100&page=${page}`;
+      const r = await catalogue<AzPage>(apiKey, path);
       if (r.status >= 400 || !r.body.success) throw new Error(`AccsZone listings failed (${r.body.error_code ?? r.status})`);
       const rows = r.body.data ?? [];
       let soldOut = false;
@@ -122,12 +218,11 @@ export async function fetchAccszoneProducts(apiKey: string): Promise<SupplierPro
           description: scrub(htmlToText(l.description ?? "")),
           min: "1",
           max: String(l.available_stock),
-          categoryId: f.query,
+          categoryId: query,
           categoryName: f.category,
-          platform: FACEBOOK_SUBCATEGORY_PLATFORMS[l.subcategory?.id ?? 0] ?? f.platform,
+          platform: fbPlatforms[l.subcategory?.id ?? 0] ?? f.platform,
         });
       }
-      await sleep(2100);
       const meta = r.body.meta;
       if (soldOut || !rows.length || !meta || meta.current_page >= meta.last_page) break;
     }
