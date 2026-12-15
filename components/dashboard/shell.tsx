@@ -148,7 +148,7 @@ function NavList({
   const rowProps = { isActive, hover, setHover, layoutKey, onNavigate };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-5">
       <nav className="flex flex-col gap-0.5" onMouseLeave={() => setHover(null)}>
         {ITEMS.map((item) => {
           if (!item.children) return <NavRow key={item.href} item={item} {...rowProps} />;
@@ -422,12 +422,16 @@ function BalanceCard({ walletBalance }: { walletBalance: ShellProps["walletBalan
 /** Desktop rail. Same tone as the page, so the content panel floats above it. */
 function Sidebar({ user, walletBalance, isAdmin }: ShellProps) {
   return (
-    <aside className="hidden w-64 shrink-0 flex-col gap-6 overflow-y-auto px-3 py-4 lg:flex lg:h-full">
-      <div className="px-2 pt-1">
+    // The rail never scrolls as a whole: logo and wallet stay put, and only the
+    // links in between scroll (scrollbar hidden) when the screen is short.
+    <aside className="hidden w-64 shrink-0 flex-col gap-4 overflow-hidden px-3 py-4 lg:flex lg:h-full">
+      <div className="shrink-0 px-2 pt-1">
         <LogoLink href="/dashboard" />
       </div>
-      <NavList layoutKey="rail" isAdmin={isAdmin} />
-      <div className="mt-auto flex flex-col gap-2">
+      <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <NavList layoutKey="rail" isAdmin={isAdmin} />
+      </div>
+      <div className="flex shrink-0 flex-col gap-2">
         <LanguagePicker className="self-start text-muted-foreground" />
         <BalanceCard walletBalance={walletBalance} />
         <UserMenu user={user} variant="row" isAdmin={isAdmin} />
