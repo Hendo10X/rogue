@@ -19,7 +19,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { HugeiconsIcon } from "@hugeicons/react";
-import { FavouriteIcon, Search01Icon, ArrowLeft01Icon, ArrowRight01Icon } from "@hugeicons/core-free-icons";
+import {
+  FavouriteIcon,
+  Search01Icon,
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+  Mail01Icon,
+  SquareLock02Icon,
+  MusicNote01Icon,
+  Tv01Icon,
+  GameController03Icon,
+} from "@hugeicons/core-free-icons";
+import { BrandLogo } from "./brand-icons";
 
 function FacebookLogo({ className }: { className?: string }) {
   return (
@@ -48,17 +59,26 @@ function getPlatformIcon(platform: string) {
   if (p.includes("facebook")) return <FacebookLogo className="size-5 shrink-0" />;
 
   if (p.includes("dating")) return <HugeiconsIcon icon={FavouriteIcon} className="text-rose-500 fill-rose-500" size={20} />;
-  if (p.includes("vpn")) return <span className="text-base leading-none">🔒</span>;
-  if (p.includes("spotify") || p.includes("music")) return <span className="text-base leading-none">🎵</span>;
-  if (p.includes("youtube")) return <span className="text-base leading-none">▶️</span>;
-  if (p.includes("snapchat") || p.includes("snap")) return <span className="text-base leading-none">👻</span>;
-  if (p.includes("discord")) return <span className="text-base leading-none">💬</span>;
-  if (p.includes("linkedin")) return <span className="text-base leading-none">💼</span>;
-  if (p.includes("apple")) return <span className="text-base leading-none">🍎</span>;
-  if (p.includes("odnoklassniki")) return <span className="text-base leading-none">🟠</span>;
-  if (p.includes("gmail") || p.includes("email") || p.includes("mail")) return <span className="text-base leading-none">📧</span>;
-  if (p.includes("netflix") || p.includes("streaming")) return <span className="text-base leading-none">🎬</span>;
-  if (p.includes("gaming") || p.includes("game")) return <span className="text-base leading-none">🎮</span>;
+  if (p.includes("tinder")) return <BrandLogo brand="tinder" />;
+  if (p.includes("vk")) return <BrandLogo brand="vk" />;
+  if (p.includes("youtube")) return <BrandLogo brand="youtube" />;
+  if (p.includes("spotify")) return <BrandLogo brand="spotify" />;
+  if (p.includes("netflix")) return <BrandLogo brand="netflix" />;
+  if (p.includes("snapchat") || p.includes("snap")) return <BrandLogo brand="snapchat" />;
+  if (p.includes("discord")) return <BrandLogo brand="discord" />;
+  if (p.includes("linkedin")) return <BrandLogo brand="linkedin" />;
+  if (p.includes("reddit")) return <BrandLogo brand="reddit" />;
+  if (p.includes("apple")) return <BrandLogo brand="apple" />;
+  if (p.includes("odnoklassniki") || p === "ok.ru") return <BrandLogo brand="odnoklassniki" />;
+  if (p.includes("google voice")) return <BrandLogo brand="google" />;
+  if (p.includes("gmail")) return <BrandLogo brand="gmail" />;
+  if (p.includes("proton")) return <BrandLogo brand="protonmail" />;
+  // Categories that are not one brand get a plain icon.
+  if (p.includes("email") || p.includes("mail")) return <HugeiconsIcon icon={Mail01Icon} className="text-sky-600" size={20} />;
+  if (p.includes("vpn")) return <HugeiconsIcon icon={SquareLock02Icon} className="text-emerald-600" size={20} />;
+  if (p.includes("music")) return <HugeiconsIcon icon={MusicNote01Icon} className="text-violet-500" size={20} />;
+  if (p.includes("streaming")) return <HugeiconsIcon icon={Tv01Icon} className="text-red-500" size={20} />;
+  if (p.includes("gaming") || p.includes("game")) return <HugeiconsIcon icon={GameController03Icon} className="text-indigo-500" size={20} />;
 
   if (p.includes("usa")) return <span className="text-base leading-none">🇺🇸</span>;
   if (p.includes("uk")) return <span className="text-base leading-none">🇬🇧</span>;
