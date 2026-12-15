@@ -1,7 +1,7 @@
 import { isRecentlyGone } from "./gone";
 import { db } from "@/db/drizzle";
 import { supplier, listing } from "@/db/schema";
-import { eq, and, notInArray } from "drizzle-orm";
+import { eq, and, notInArray, inArray, lt } from "drizzle-orm";
 import { fetchSupplierProducts } from "./adapter";
 import { isAccszone } from "./accszone";
 import { getUSDtoNGNRate } from "../currency";
@@ -61,7 +61,40 @@ function slugify(text: string): string {
     .replace(/^-|-$/g, "");
 }
 
-export async function syncListingsForSupplier(supplierId: string) {
+/** Runs fn over items, a few at a time (each DB call is an HTTP round trip). */
+async function eachLimited<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) await fn(items[next++]);
+    }),
+  );
+}
+
+/**
+ * After every part of a split (AccsZone) sync has run: listings the feed no
+ * longer has were not touched since `before`, so they are switched off.
+ */
+export async function sweepStaleListings(supplierId: string, before: Date) {
+  const removed = await db
+    .update(listing)
+    .set({ status: "inactive", stock: 0, updatedAt: new Date() })
+    .where(
+      and(
+        eq(listing.supplierId, supplierId),
+        eq(listing.status, "active"),
+        lt(listing.updatedAt, before),
+      ),
+    )
+    .returning({ id: listing.id });
+  return removed.length;
+}
+
+/**
+ * part: AccsZone only — sync one slice of its catalogue and skip the delisted
+ * sweep (call sweepStaleListings once every part is done).
+ */
+export async function syncListingsForSupplier(supplierId: string, opts: { part?: number } = {}) {
   const [sup] = await db
     .select()
     .from(supplier)
@@ -72,10 +105,10 @@ export async function syncListingsForSupplier(supplierId: string) {
     throw new Error(`Supplier ${supplierId} missing apiUrl or apiKey`);
   }
 
-  const data = await fetchSupplierProducts({
-    baseUrl: sup.apiUrl,
-    apiKey: sup.apiKey,
-  });
+  const data = await fetchSupplierProducts(
+    { baseUrl: sup.apiUrl, apiKey: sup.apiKey },
+    { part: opts.part },
+  );
 
   if (data.status !== "success" || !Array.isArray(data.categories)) {
     throw new Error("Invalid supplier response");
@@ -96,26 +129,32 @@ export async function syncListingsForSupplier(supplierId: string) {
   const priceScaleToUsd = sup.slug === "acctshop" ? 0.01 : 1;
 
   const accszone = isAccszone(sup.apiUrl);
-  const products: SupplierProduct[] = data.categories.flatMap((cat: any) =>
-    cat.products.map((p: any) => ({
-      ...p,
-      categoryId: p.categoryId ?? cat.id,
-      categoryName: p.categoryName ?? cat.name,
-    }))
-  );
+  // One entry per product id (the last wins, as before), so parallel saves never insert it twice.
+  const products: SupplierProduct[] = [
+    ...new Map<string, SupplierProduct>(
+      (data.categories as { id: string; name: string; products: SupplierProduct[] }[]).flatMap((cat) =>
+        cat.products.map((p): [string, SupplierProduct] => [
+          p.id,
+          { ...p, categoryId: p.categoryId ?? cat.id, categoryName: p.categoryName ?? cat.name },
+        ]),
+      ),
+    ).values(),
+  ];
+
+  // Existing rows in one query per 500 products, not one per product.
+  const existingById = new Map<string, { id: string; metadata: unknown; title: string }>();
+  const allIds = [...new Set(products.map((p) => p.id))];
+  for (let i = 0; i < allIds.length; i += 500) {
+    const rows: { id: string; metadata: unknown; title: string; ext: string | null }[] = await db
+      .select({ id: listing.id, metadata: listing.metadata, title: listing.title, ext: listing.externalProductId })
+      .from(listing)
+      .where(and(eq(listing.supplierId, supplierId), inArray(listing.externalProductId, allIds.slice(i, i + 500))));
+    for (const r of rows) if (r.ext) existingById.set(r.ext, r);
+  }
 
   let upserted = 0;
-  for (const p of products) {
-    const [existing] = await db
-      .select({ id: listing.id, metadata: listing.metadata, title: listing.title })
-      .from(listing)
-      .where(
-        and(
-          eq(listing.supplierId, supplierId),
-          eq(listing.externalProductId, p.id)
-        )
-      )
-      .limit(1);
+  await eachLimited(products, 8, async (p) => {
+    const existing = existingById.get(p.id);
 
     const supplierPriceUsd = parseFloat(p.price) * priceScaleToUsd;
     const rule = accszone && pricing.accszone ? { ...pricing, ...pricing.accszone } : pricing;
@@ -193,7 +232,7 @@ export async function syncListingsForSupplier(supplierId: string) {
       });
     }
     upserted++;
-  }
+  });
 
   // Products the supplier has delisted never come back through the loop above,
   // so their listings would keep their last-known stock and stay active for
@@ -204,7 +243,7 @@ export async function syncListingsForSupplier(supplierId: string) {
   // (a glitch on their side) must not be able to empty the whole storefront.
   const feedProductIds = products.map((p) => p.id);
   let deactivated = 0;
-  if (feedProductIds.length > 0) {
+  if (feedProductIds.length > 0 && opts.part === undefined) {
     const removed = await db
       .update(listing)
       .set({ status: "inactive", stock: 0, updatedAt: new Date() })

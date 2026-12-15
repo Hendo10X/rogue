@@ -191,10 +191,17 @@ function filterQuery(f: Filter, ids: { cats: Map<string, number>; subs: Map<stri
   return id ? `category_id=${id}` : null;
 }
 
+/**
+ * A full read is too slow for one 300s request (~40 rate-limited calls plus
+ * saving), so syncs split FILTERS into this many parts, one request each.
+ */
+export const ACCSZONE_PARTS = 4;
+
 // Vercel stops a sync at 300s; give up cleanly before that so the admin sees why.
 const BUDGET_MS = 270_000;
 
-export async function fetchAccszoneProducts(apiKey: string): Promise<SupplierProduct[]> {
+/** part: only every ACCSZONE_PARTS-th filter from that index (all when omitted). */
+export async function fetchAccszoneProducts(apiKey: string, part?: number): Promise<SupplierProduct[]> {
   const started = Date.now();
   const out = new Map<string, SupplierProduct>();
   const ids = await resolveIds(apiKey);
@@ -204,7 +211,8 @@ export async function fetchAccszoneProducts(apiKey: string): Promise<SupplierPro
     const id = ids.subs.get(`buy-facebook-accounts/${slug}`);
     if (id) fbPlatforms[id] = platform;
   }
-  for (const f of FILTERS) {
+  const filters = part === undefined ? FILTERS : FILTERS.filter((_, i) => i % ACCSZONE_PARTS === part);
+  for (const f of filters) {
     const query = filterQuery(f, ids);
     if (!query) {
       console.warn(`[AccsZone] no category found for ${f.cat}${f.sub ? "/" + f.sub : ""}; skipped`);

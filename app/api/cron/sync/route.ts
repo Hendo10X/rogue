@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { db } from "@/db/drizzle";
 import { supplier } from "@/db/schema";
 import { syncListingsForSupplier } from "@/lib/suppliers/sync";
+import { ACCSZONE_PARTS, isAccszone } from "@/lib/suppliers/accszone";
 import { refreshOpenBoostingOrders } from "@/lib/boosting/refresh";
 import { checkSupplierBalances } from "@/lib/suppliers/balance-alert";
 
@@ -62,7 +63,10 @@ export async function GET(req: Request) {
       continue;
     }
     try {
-      const r = await syncListingsForSupplier(sup.id);
+      // AccsZone is too slow to read whole in one run: each run refreshes one
+      // part, taking turns by the hour (no delisted sweep; the admin re-sync does that).
+      const part = isAccszone(sup.apiUrl) ? Math.floor(Date.now() / 3_600_000) % ACCSZONE_PARTS : undefined;
+      const r = await syncListingsForSupplier(sup.id, { part });
       results.push({ supplierId: sup.id, ok: true, ...r });
     } catch (e) {
       // One supplier failing must not stop the others from refreshing.

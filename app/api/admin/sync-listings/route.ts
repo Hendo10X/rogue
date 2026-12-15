@@ -7,7 +7,8 @@ import { cookies } from "next/headers";
 import { db } from "@/db/drizzle";
 import { supplier } from "@/db/schema";
 import { eq } from "drizzle-orm";
-import { syncListingsForSupplier } from "@/lib/suppliers/sync";
+import { syncListingsForSupplier, sweepStaleListings } from "@/lib/suppliers/sync";
+import { ACCSZONE_PARTS, isAccszone } from "@/lib/suppliers/accszone";
 import { verifyAdminSession } from "@/lib/admin-auth";
 
 async function requireAdmin() {
@@ -41,9 +42,19 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const rows = await db
-    .select({ id: supplier.id, name: supplier.name, status: supplier.status })
+    .select({ id: supplier.id, name: supplier.name, status: supplier.status, apiUrl: supplier.apiUrl })
     .from(supplier);
-  return NextResponse.json({ suppliers: rows });
+  return NextResponse.json({
+    // Server time: listings a split sync didn't touch after this are delisted.
+    now: new Date().toISOString(),
+    suppliers: rows.map((r: { id: string; name: string; status: string; apiUrl: string | null }) => ({
+      id: r.id,
+      name: r.name,
+      status: r.status,
+      // AccsZone is synced in parts, one request each (too slow for one).
+      parts: r.status === "active" && r.apiUrl && isAccszone(r.apiUrl) ? ACCSZONE_PARTS : 1,
+    })),
+  });
 }
 
 /**
@@ -85,8 +96,23 @@ export async function POST(req: Request) {
     );
   }
 
-  const only = new URL(req.url).searchParams.get("supplierId");
+  const params = new URL(req.url).searchParams;
+  const only = params.get("supplierId");
   if (only) suppliers = suppliers.filter((s: typeof supplier.$inferSelect) => s.id === only);
+  const partParam = params.get("part");
+  const part = partParam === null ? undefined : Number(partParam);
+  if (part !== undefined && !(Number.isInteger(part) && part >= 0 && part < ACCSZONE_PARTS)) {
+    return NextResponse.json({ error: "Bad part" }, { status: 400 });
+  }
+
+  // Last step of a split sync: every part succeeded, so switch off what the feed dropped.
+  const sweepBefore = params.get("sweepBefore");
+  if (only && sweepBefore) {
+    const before = new Date(sweepBefore);
+    if (Number.isNaN(before.getTime())) return NextResponse.json({ error: "Bad sweepBefore" }, { status: 400 });
+    const deactivated = await sweepStaleListings(only, before);
+    return NextResponse.json({ results: [{ supplierId: only, upserted: 0, total: 0, deactivated }] });
+  }
 
   const results: {
     supplierId: string;
@@ -121,7 +147,7 @@ export async function POST(req: Request) {
         });
         continue;
       }
-      const r = await syncListingsForSupplier(sup.id);
+      const r = await syncListingsForSupplier(sup.id, { part });
       results.push({ supplierId: sup.id, ...r });
     } catch (e) {
       results.push({
