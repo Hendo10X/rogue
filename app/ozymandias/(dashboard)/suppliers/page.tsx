@@ -55,6 +55,8 @@ export default function AdminSuppliersPage() {
   const [loading, setLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  /** "AccsZone (2/4)" while a re-sync runs. */
+  const [syncStep, setSyncStep] = useState("");
   const [hiding, setHiding] = useState(false);
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [deactivatingId, setDeactivatingId] = useState<string | null>(null);
@@ -90,11 +92,45 @@ export default function AdminSuppliersPage() {
   async function handleResync() {
     setSyncing(true);
     try {
-      const res = await fetch("/api/admin/sync-listings", { method: "POST" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Re-sync failed");
+      // One request per supplier: each gets the server's full 5 minutes, and a
+      // stuck one ends with an error instead of an endless spinner.
+      const listRes = await fetch("/api/admin/sync-listings");
+      const listData = await listRes.json().catch(() => ({}));
+      if (!listRes.ok) throw new Error(listData.error ?? "Re-sync failed");
+      const list: { id: string; name: string }[] = Array.isArray(listData.suppliers) ? listData.suppliers : [];
 
-      const results: SyncResult[] = Array.isArray(data.results) ? data.results : [];
+      const results: SyncResult[] = [];
+      const syncOne = async (query: string) => {
+        const res = await fetch(`/api/admin/sync-listings${query}`, {
+          method: "POST",
+          signal: AbortSignal.timeout(310_000),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data) {
+          throw new Error(data?.error ?? (res.status === 504 ? "took longer than 5 minutes" : `HTTP ${res.status}`));
+        }
+        return Array.isArray(data.results) ? (data.results as SyncResult[]) : [];
+      };
+      if (list.length === 0) {
+        // No suppliers yet: the server seeds the defaults and syncs them.
+        setSyncStep("suppliers");
+        results.push(...(await syncOne("")));
+      }
+      for (const [i, s] of list.entries()) {
+        setSyncStep(`${s.name} (${i + 1}/${list.length})`);
+        try {
+          results.push(...(await syncOne(`?supplierId=${encodeURIComponent(s.id)}`)));
+        } catch (e) {
+          const msg =
+            e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")
+              ? "took longer than 5 minutes"
+              : e instanceof Error
+                ? e.message
+                : "Sync failed";
+          results.push({ supplierId: s.name, upserted: 0, total: 0, error: msg });
+        }
+      }
+
       const totalUpserted = results.reduce((sum, r) => sum + (r.upserted ?? 0), 0);
       const failed = results.filter((r) => r.error);
       const skipped = results.filter((r) => r.skipped);
@@ -128,6 +164,7 @@ export default function AdminSuppliersPage() {
       toast.error(e instanceof Error ? e.message : "Re-sync failed");
     } finally {
       setSyncing(false);
+      setSyncStep("");
     }
   }
 
@@ -283,7 +320,7 @@ export default function AdminSuppliersPage() {
             {syncing ? (
               <>
                 <Spinner className="mr-2 size-4" />
-                Re-syncing...
+                {syncStep ? `Syncing ${syncStep}…` : "Re-syncing..."}
               </>
             ) : (
               "Re-sync Listings"

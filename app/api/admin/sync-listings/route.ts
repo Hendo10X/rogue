@@ -34,7 +34,24 @@ const SUPPLIERS = [
   },
 ];
 
-export async function POST() {
+/** The suppliers a re-sync covers, so the page can sync them one request at a time. */
+export async function GET() {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  const rows = await db
+    .select({ id: supplier.id, name: supplier.name, status: supplier.status })
+    .from(supplier);
+  return NextResponse.json({ suppliers: rows });
+}
+
+/**
+ * Syncs every supplier, or only `?supplierId=` when given. The admin page
+ * sends one request per supplier so each gets its own 300s — all of them in
+ * one request ran past Vercel's limit and the button spun forever.
+ */
+export async function POST(req: Request) {
   const admin = await requireAdmin();
   if (!admin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -67,6 +84,9 @@ export async function POST() {
       { status: 400 },
     );
   }
+
+  const only = new URL(req.url).searchParams.get("supplierId");
+  if (only) suppliers = suppliers.filter((s: typeof supplier.$inferSelect) => s.id === only);
 
   const results: {
     supplierId: string;

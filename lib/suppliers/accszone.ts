@@ -132,11 +132,15 @@ async function call<T>(apiKey: string, path: string, init?: RequestInit): Promis
  * most-stock first and stop at the first sold-out row, and requests are spaced
  * ~4s apart to stay under the 15-a-minute limit, so a full read takes 2–3 minutes.
  */
-/** A catalogue GET, spaced out and retried once after a 429. */
+/**
+ * A catalogue GET, spaced out. A 429 (the minute's allowance already used, e.g.
+ * by a sync that overlapped this one) waits for the window to reset and tries
+ * again, up to 4 times, instead of failing the whole sync.
+ */
 async function catalogue<T>(apiKey: string, path: string) {
   let r = await call<T>(apiKey, path);
-  if (r.status === 429) {
-    await sleep(Math.max(5, r.retryAfter) * 1000);
+  for (let tries = 1; r.status === 429 && tries <= 4; tries++) {
+    await sleep(Math.max(20, r.retryAfter) * 1000);
     r = await call<T>(apiKey, path);
   }
   await sleep(GAP_MS);
@@ -187,7 +191,11 @@ function filterQuery(f: Filter, ids: { cats: Map<string, number>; subs: Map<stri
   return id ? `category_id=${id}` : null;
 }
 
+// Vercel stops a sync at 300s; give up cleanly before that so the admin sees why.
+const BUDGET_MS = 270_000;
+
 export async function fetchAccszoneProducts(apiKey: string): Promise<SupplierProduct[]> {
+  const started = Date.now();
   const out = new Map<string, SupplierProduct>();
   const ids = await resolveIds(apiKey);
   // Facebook subcategories (by id) that get their own platform, as well as the fixed ones above.
@@ -203,6 +211,9 @@ export async function fetchAccszoneProducts(apiKey: string): Promise<SupplierPro
       continue;
     }
     for (let page = 1; page <= 20; page++) {
+      if (Date.now() - started > BUDGET_MS) {
+        throw new Error("AccsZone was too slow to answer this time (rate limited); nothing was changed, try Re-sync again in a few minutes");
+      }
       const path = `/listings?${query}&sort=available_stock&direction=desc&include=description&per_page=100&page=${page}`;
       const r = await catalogue<AzPage>(apiKey, path);
       if (r.status >= 400 || !r.body.success) throw new Error(`AccsZone listings failed (${r.body.error_code ?? r.status})`);
