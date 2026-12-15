@@ -97,7 +97,8 @@ export default function AdminSuppliersPage() {
       const listRes = await fetch("/api/admin/sync-listings");
       const listData = await listRes.json().catch(() => ({}));
       if (!listRes.ok) throw new Error(listData.error ?? "Re-sync failed");
-      const list: { id: string; name: string }[] = Array.isArray(listData.suppliers) ? listData.suppliers : [];
+      const list: { id: string; name: string; parts?: number }[] = Array.isArray(listData.suppliers) ? listData.suppliers : [];
+      const startedAt: string = listData.now ?? new Date().toISOString();
 
       const results: SyncResult[] = [];
       const syncOne = async (query: string) => {
@@ -117,9 +118,27 @@ export default function AdminSuppliersPage() {
         results.push(...(await syncOne("")));
       }
       for (const [i, s] of list.entries()) {
-        setSyncStep(`${s.name} (${i + 1}/${list.length})`);
+        const id = encodeURIComponent(s.id);
+        const parts = s.parts ?? 1;
         try {
-          results.push(...(await syncOne(`?supplierId=${encodeURIComponent(s.id)}`)));
+          if (parts <= 1) {
+            setSyncStep(`${s.name} (${i + 1}/${list.length})`);
+            results.push(...(await syncOne(`?supplierId=${id}`)));
+          } else {
+            // Too big for one request: each part has its own 5 minutes.
+            const total: SyncResult = { supplierId: s.id, upserted: 0, total: 0, deactivated: 0 };
+            for (let part = 0; part < parts; part++) {
+              setSyncStep(`${s.name} part ${part + 1}/${parts} (${i + 1}/${list.length})`);
+              const [r] = await syncOne(`?supplierId=${id}&part=${part}`);
+              if (r?.error) throw new Error(`part ${part + 1}: ${r.error}`);
+              total.upserted += r?.upserted ?? 0;
+              total.total += r?.total ?? 0;
+            }
+            // Only once every part worked: switch off what the supplier no longer lists.
+            const [sw] = await syncOne(`?supplierId=${id}&sweepBefore=${encodeURIComponent(startedAt)}`);
+            total.deactivated = sw?.deactivated ?? 0;
+            results.push(total);
+          }
         } catch (e) {
           const msg =
             e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError")

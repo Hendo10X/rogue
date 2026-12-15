@@ -12,10 +12,11 @@ export interface SupplierConfig {
 export async function fetchSupplierProducts(
   config: SupplierConfig,
   /** live: skip the 60s cache and give up after timeoutMs (used just before a sale). */
-  opts: { live?: boolean; timeoutMs?: number } = {}
+  /** part: AccsZone only, one slice of its catalogue (see ACCSZONE_PARTS). */
+  opts: { live?: boolean; timeoutMs?: number; part?: number } = {}
 ): Promise<SupplierProductsResponse> {
   if (isAccszone(config.baseUrl)) {
-    return { status: "success", categories: [{ id: "accszone", name: "AccsZone", products: await fetchAccszoneProducts(config.apiKey) }] };
+    return { status: "success", categories: [{ id: "accszone", name: "AccsZone", products: await fetchAccszoneProducts(config.apiKey, opts.part) }] };
   }
   const url = `${config.baseUrl}/api/products.php?api_key=${config.apiKey}`;
   const res = await fetch(
