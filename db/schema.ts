@@ -9,6 +9,7 @@ import {
   numeric,
   jsonb,
   uniqueIndex,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 
 export const user = pgTable("user", {
@@ -784,6 +785,10 @@ export const telegramAccount = pgTable(
     // One-time code for connecting an existing website account (10 minutes).
     linkCode: text("link_code"),
     linkCodeExpiresAt: timestamp("link_code_expires_at"),
+    // Bot language the customer picked (a Google Translate code from lib/i18n/languages); null = automatic.
+    language: text("language"),
+    // The language their Telegram app reports (e.g. "pt-br"), used while they haven't picked one.
+    telegramLanguage: text("telegram_language"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
@@ -791,4 +796,21 @@ export const telegramAccount = pgTable(
     uniqueIndex("telegram_account_user_idx").on(table.userId),
     uniqueIndex("telegram_account_link_code_idx").on(table.linkCode),
   ],
+);
+
+/**
+ * Machine translations of the Telegram bot's text, one row per language and
+ * English string (`hash` = sha256 of the English). Filled by Claude the first
+ * time a language is used, or from Admin → Telegram bot. See lib/telegram-bot/i18n.ts.
+ */
+export const botTranslation = pgTable(
+  "bot_translation",
+  {
+    lang: text("lang").notNull(),
+    hash: text("hash").notNull(),
+    source: text("source").notNull(),
+    text: text("text").notNull(),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.lang, table.hash] })],
 );

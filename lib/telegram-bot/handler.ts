@@ -1,6 +1,8 @@
 import { answer, edit, send } from "./api";
 import { getOrCreateAccount, isMember, setPending, type BotAccount, type MemberAccount, type Pending, type TgUser } from "./accounts";
-import { balanceOf, MENU_BUTTON, naira, type Ctx, type Out } from "./ui";
+import { balanceOf, makeOut, menuButton, naira, type Ctx, type Out } from "./ui";
+import { languageOf, translator } from "./i18n";
+import { pickLanguage, showLanguages } from "./lang";
 import { buyOtp, cancelOtp, checkOtp, confirmOtp, searchOtpCountries, showOtpApps, showOtpCountries } from "./otp";
 import { onProxyButton, showProxyOrder, showProxyTypes } from "./proxies";
 import { askFundAmount, chooseMethod, gotFundAmount, showBalance, showBankTransfer, showFund, startFunding } from "./wallet";
@@ -15,7 +17,8 @@ import type { FundMethod } from "./funding";
  * member's Rogue wallet. Members only: until someone connects their Rogue
  * Socials account, they only see how to sign up and connect. Logs and boosting
  * stay on the website. Every purchase goes through the same code as the
- * website, at the bot's prices (Admin → Telegram bot). This file only routes
+ * website, at the bot's prices (Admin → Telegram bot). Everything is shown in
+ * the customer's language (lib/telegram-bot/i18n.ts). This file only routes
  * messages and buttons to the sections.
  */
 
@@ -29,10 +32,11 @@ export async function handleUpdate(update: Update): Promise<unknown> {
   // Private chats only: numbers and proxy logins must never land in a group.
   if (!msg?.from || msg.chat.type !== "private") return;
   const { account } = await getOrCreateAccount(msg.from, msg.chat.id);
-  const out: Out = (text, kb) => send(msg.chat.id, text, kb);
+  const out = makeOut(await translator(languageOf(account)), (text, kb) => send(msg.chat.id, text, kb));
   const text = (msg.text ?? "").trim();
   const cmd = text.split(/[\s@]/)[0].toLowerCase();
 
+  if (cmd === "/language") return showLanguages(out, account);
   if (!isMember(account)) return showJoin(out, account, msg.from.first_name);
 
   const ctx: Ctx = { out, chatId: msg.chat.id, account };
@@ -73,15 +77,31 @@ async function onCallback(cb: Callback): Promise<unknown> {
   const msg = cb.message;
   if (!msg || msg.chat.type !== "private") return void answer(cb.id);
   const { account } = await getOrCreateAccount(cb.from, msg.chat.id);
-  const out: Out = (text, kb) => edit(msg.chat.id, msg.message_id, text, kb);
+  let out = makeOut(await translator(languageOf(account)), (text, kb) => edit(msg.chat.id, msg.message_id, text, kb));
   const [cmd, a, b] = (cb.data ?? "").split(":");
-  void answer(cb.id);
+
+  // Language works before connecting too, so the join screen can be read.
+  if (cmd === "lg") {
+    void answer(cb.id);
+    return showLanguages(out, account, Number(a) || 0);
+  }
+  if (cmd === "ls") {
+    void answer(cb.id);
+    const picked = await pickLanguage(out, account, a ?? "");
+    if (!picked) return showLanguages(out, account);
+    out = picked;
+    if (!isMember(account)) return showJoin(out, account, cb.from.first_name);
+    await setPending(account.telegramId, null);
+    return showMenu(out, account, cb.from.first_name);
+  }
 
   if (!isMember(account)) {
     // "I've connected" lands here while not connected yet.
-    if (cmd === "m") await answer(cb.id, "Not connected yet. Tap the green button and log in first.");
+    if (cmd === "m") void answer(cb.id, out.t("cb.notConnected"));
+    else void answer(cb.id);
     return showJoin(out, account, cb.from.first_name);
   }
+  void answer(cb.id);
 
   const ctx: Ctx = { out, chatId: msg.chat.id, account };
   const pending = account.pending as Pending;
@@ -120,7 +140,7 @@ async function onCallback(cb: Callback): Promise<unknown> {
       return showOtpCountries(out, Number(a) || 0);
     case "ots":
       await setPending(account.telegramId, { kind: "otp_search" });
-      return out("🔎 Type a country name, e.g. <b>united states</b>.", MENU_BUTTON);
+      return out(out.t("otp.searchPrompt", { example: "united states" }), menuButton(out.t));
     case "oc":
       return showOtpApps(out, a, Number(b) || 0);
     case "ov":
@@ -153,27 +173,31 @@ async function onCallback(cb: Callback): Promise<unknown> {
 }
 
 async function showMenu(out: Out, account: MemberAccount, firstName?: string) {
+  const { t } = out;
   const [bal, texts, support] = await Promise.all([balanceOf(account), getBotTexts(), getSupportUrl()]);
-  return out(renderText(texts.welcome, { name: firstName ?? "there", balance: naira(bal) }), [
+  const welcome = await t.free(texts.welcome);
+  return out(renderText(welcome, { name: firstName ?? t("name.fallback"), balance: naira(bal) }), [
     [
-      { text: "📱 OTP numbers", callback_data: "ot:0", style: "primary" },
-      { text: "🌐 Proxies", callback_data: "px", style: "primary" },
+      { text: t("menu.otp"), callback_data: "ot:0", style: "primary" },
+      { text: t("menu.proxies"), callback_data: "px", style: "primary" },
     ],
-    [{ text: "🔐 2FA code", callback_data: "tk", style: "primary" }],
+    [{ text: t("menu.totp"), callback_data: "tk", style: "primary" }],
     [
-      { text: "💰 Fund wallet", callback_data: "fund", style: "success" },
-      { text: "📦 My orders", callback_data: "ord" },
+      { text: t("menu.fund"), callback_data: "fund", style: "success" },
+      { text: t("menu.orders"), callback_data: "ord" },
     ],
     [
-      { text: "💬 Support", url: support },
-      { text: "❓ Help", callback_data: "help" },
+      { text: t("menu.support"), url: support },
+      { text: t("menu.help"), callback_data: "help" },
     ],
+    [{ text: t("menu.language"), callback_data: "lg:0" }],
   ]);
 }
 
 async function showHelp(out: Out) {
+  const { t } = out;
   const [{ help }, support] = await Promise.all([getBotTexts(), getSupportUrl()]);
-  return out(renderText(help), [[{ text: "💬 Text support", url: support }], ...MENU_BUTTON]);
+  return out(renderText(await t.free(help)), [[{ text: t("help.support"), url: support }], ...menuButton(t)]);
 }
 
 export type { BotAccount };

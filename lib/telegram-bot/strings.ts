@@ -1,0 +1,162 @@
+/**
+ * Every piece of text the Telegram bot writes itself, in English. Other
+ * languages are machine-translated from these (lib/telegram-bot/i18n.ts), so
+ * change the English here and the translations follow on their own.
+ *
+ * {placeholders} are filled in after translating; values are inserted as-is,
+ * so callers escape anything that could contain < or &. HTML tags and what is
+ * inside <code> stay exactly as written in every language.
+ */
+export const EN = {
+  // ── Menu and navigation ──
+  "menu.otp": "📱 OTP numbers",
+  "menu.proxies": "🌐 Proxies",
+  "menu.totp": "🔐 2FA code",
+  "menu.fund": "💰 Fund wallet",
+  "menu.orders": "📦 My orders",
+  "menu.support": "💬 Support",
+  "menu.help": "❓ Help",
+  "menu.language": "🌍 Language",
+  "help.support": "💬 Text support",
+  "nav.menu": "🏠 Menu",
+  "nav.back": "⬅️ Back",
+  "nav.more": "More ➡️",
+  "name.fallback": "there",
+  "buy.button": "✅ Buy · {price}",
+  "short.body": "{what} costs <b>{total}</b>, but your balance is {balance}.\n\nAdd <b>{need}</b> or more first.",
+
+  // ── Language ──
+  "lang.pick": "🌍 <b>Language</b>\nPick the language for this bot:",
+
+  // ── Joining and connecting ──
+  "cb.notConnected": "Not connected yet. Tap the green button and log in first.",
+  "join.connect": "✅ Log in or sign up to connect",
+  "join.connected": "🔄 I've connected",
+  "join.note": "<i>The button works for {minutes} minutes. Send /start for a fresh one.</i>",
+  "connected.already": "✅ This bot is connected to your Rogue Socials account. To disconnect, go to Settings on the website.",
+  "connected.openSettings": "🌐 Open Settings",
+  "link.connected": "✅ Connected to your Rogue Socials account <b>{email}</b>.\n\nYou can now buy OTP numbers and proxies here with your wallet.",
+  "link.openMenu": "🏠 Open the menu",
+  "link.disconnected": "Your Rogue Socials account was disconnected from this bot. Send /start to connect again.",
+
+  // ── Wallet ──
+  "balance.show": "👛 Your balance is <b>{balance}</b>.",
+  "fund.title": "💰 <b>Fund wallet</b>\nHow much do you want to add?",
+  "fund.other": "✏️ Other amount",
+  "fund.bank": "🏦 Bank transfer",
+  "fund.askAmount": "Type the amount you want to add, between {min} and {max}.",
+  "fund.badAmount": "Please send an amount between {min} and {max}, e.g. <b>7500</b>.",
+  "fund.paused": "Wallet top-ups are paused for a short while. Please check back soon.",
+  "fund.onlineOff": "Online payments aren't available right now. You can pay by bank transfer instead.",
+  "fund.chooseMethod": "How do you want to pay <b>{amount}</b>?",
+  "fund.changeAmount": "⬅️ Change amount",
+  "fund.payLink": "Tap below to pay <b>{amount}</b> by {method}. Your wallet is credited automatically and I'll message you here once it's in.",
+  "fund.payButton": "Pay {amount}",
+  "fund.startFailed": "We couldn't start the payment right now. Please try another method or try again in a minute.",
+  "fund.bankOff": "Bank transfers are switched off right now. Please use another way to pay.",
+  "method.korapay.label": "💳 Card / transfer (Korapay)",
+  "method.korapay.note": "card or bank transfer",
+  "method.flutterwave.label": "💳 Card / transfer / USSD (Flutterwave)",
+  "method.flutterwave.note": "card, transfer or USSD",
+  "bank.title": "🏦 <b>Bank transfer</b>",
+  "bank.bank": "Bank: <b>{bank}</b>",
+  "bank.accountName": "Account name: <b>{name}</b>",
+  "bank.accountNumber": "Account number: <code>{number}</code>",
+  "bank.after": "After paying, send your receipt and your Telegram @username so we can credit you. Transfers are credited by hand, so card is faster.",
+  "bank.sendReceipt": "📤 Send receipt",
+  "bank.otherWays": "💰 Other ways to pay",
+  "deposit.credited": "✅ <b>{amount}</b> added to your wallet. Send /menu to shop.",
+
+  // ── Orders ──
+  "orders.none": "You haven't bought any OTP numbers or proxies yet.",
+  "orders.title": "📦 <b>Your latest orders</b>\nTap one for details.",
+
+  // ── 2FA codes ──
+  "totp.ask":
+    "🔐 <b>2FA code</b>\n\nSend the 2FA secret key (the long code of letters and numbers in your log, e.g. <code>JBSWY3DPEHPK3PXP</code>) or an <code>otpauth://</code> link.",
+  "totp.bad": "That doesn't look like a 2FA secret. It's usually 16–32 letters A–Z and numbers 2–7. Try again, or tap Menu.",
+  "totp.code": "🔐 Your code: <code>{code}</code>",
+  "totp.left": "⏱ Valid for {seconds} more seconds",
+  "totp.leftNext": "⏱ Valid for {seconds} more seconds · next: <code>{next}</code>",
+  "totp.tip": "Tap the code to copy it. Codes change every 30 seconds.",
+  "totp.new": "🔄 New code",
+  "totp.another": "🔐 Another key",
+
+  // ── OTP numbers ──
+  "otp.allCountries": "📱 All countries",
+  "otp.notOnSale": "OTP numbers aren't available right now. Please check back soon.",
+  "otp.countriesFailed": "We couldn't load the countries right now. Please try again in a minute.",
+  "otp.pickCountry": "📱 <b>OTP numbers</b>\nPick a country (popular first), or tap 🔎 to find one:",
+  "otp.countriesPage": "📱 Countries · page {page}",
+  "otp.find": "🔎 Find a country",
+  "otp.searchPrompt": "🔎 Type a country name in English, e.g. <b>{example}</b>.",
+  "otp.noMatch": "No country matches “{term}”.",
+  "otp.matching": "📱 Countries matching “{term}”:",
+  "otp.appsFailed": "We couldn't load the apps for this country. Please try again.",
+  "otp.noNumbers": "No numbers for {country} right now.",
+  "otp.pickApp": "📱 <b>{country}</b>\nPick the app you need a code for:",
+  "otp.soldOut": "This app just sold out for this country.",
+  "otp.what": "A {app} number ({country})",
+  "otp.confirm":
+    "{what} for <b>{price}</b>?\n\nUse it within {minutes} minutes. If no code arrives, cancel for a full refund (or it's refunded automatically).\n\nBalance after: about {after}",
+  "otp.getting": "⏳ Getting your number…",
+  "otp.yourNumber": "📱 Your {app} number:\n\n<code>{number}</code>\n\nEnter it in {app}, then tap <b>{button}</b>.",
+  "otp.check": "🔄 Check for code",
+  "otp.cancelRefund": "❌ Cancel & refund",
+  "otp.notFound": "Number not found.",
+  "otp.code": "✅ Code: <code>{code}</code>",
+  "otp.another": "📱 Another number",
+  "otp.cancelledRefunded": "This number was cancelled and refunded to your wallet.",
+  "otp.noCodeYet": "⏳ No code yet. About {minutes} min left before it's refunded automatically.",
+  "otp.cantCancel": "This number can't be cancelled yet. Wait a minute and try again. If no code arrives you're refunded automatically.",
+  "otp.cancelled": "❌ Cancelled. <b>{amount}</b> is back in your wallet.",
+
+  // ── Proxies ──
+  "proxy.type.ipv4": "IPv4",
+  "proxy.type.isp": "ISP",
+  "proxy.type.ipv6": "IPv6",
+  "proxy.type.mobile": "Mobile",
+  "proxy.note.ipv4": "fast datacenter IPs",
+  "proxy.note.isp": "residential-grade static IPs",
+  "proxy.note.ipv6": "cheap, for sites that support IPv6",
+  "proxy.note.mobile": "real mobile carrier IPs",
+  "proxy.allTypes": "🌐 All proxy types",
+  "proxy.notOnSale": "Proxies aren't available right now. Please check back soon.",
+  "proxy.title": "🌐 <b>Proxies</b>\nWhich kind?",
+  "proxy.loadFailed": "We couldn't load proxy options right now. Please try again.",
+  "proxy.pickCountry": "🌐 <b>{type} proxies</b>\nPick a country:",
+  "proxy.howLong": "🌐 <b>{type}</b> · {country}\nFor how long?",
+  "proxy.noOperators": "No mobile operators in {country} right now.",
+  "proxy.whichOperator": "📶 Which mobile operator in {country}?",
+  "proxy.rotation": "🔄 How often should the IP change?",
+  "proxy.byLink": "By link",
+  "proxy.protocol": "Which protocol?",
+  "proxy.howMany": "How many proxies?",
+  "proxy.priceFailed": "Couldn't get a price",
+  "proxy.what": "{quantity} × {type} proxy · {country} · {period}",
+  "proxy.confirm": "{what}\n💵 <b>{total}</b>\n\nBalance after: {after}",
+  "proxy.ordering": "⏳ Ordering your proxies…",
+  "proxy.ordered": "✅ <b>Proxies ordered.</b> They're usually ready within a minute or two.",
+  "proxy.checkReady": "🔄 Check if ready",
+  "proxy.notFound": "Order not found.",
+  "proxy.settingUp": "⏳ Still being set up. Check again in a minute.",
+  "proxy.checkAgain": "🔄 Check again",
+  "proxy.ready": "✅ Ready",
+  "proxy.validUntil": "Valid until {date}",
+  "proxy.format": "Format: ip:port:login:password",
+  "proxy.saved": "Also saved under {orders}.",
+
+  // ── Telegram's command menu (the / button) ──
+  "cmd.menu": "Main menu",
+  "cmd.otp": "OTP numbers",
+  "cmd.proxies": "Buy proxies",
+  "cmd.2fa": "Get a 2FA login code",
+  "cmd.fund": "Fund your wallet",
+  "cmd.balance": "Your balance",
+  "cmd.orders": "Your numbers and proxies",
+  "cmd.language": "Change the bot's language",
+  "cmd.connect": "Connect your Rogue Socials account",
+  "cmd.help": "How it works",
+} as const;
+
+export type StringKey = keyof typeof EN;

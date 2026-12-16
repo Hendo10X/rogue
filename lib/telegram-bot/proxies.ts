@@ -3,10 +3,11 @@ import { getCatalog, MAX_PROXIES_PER_ORDER, proxiesOnSale } from "@/lib/proxies/
 import { IPV6_PROTOCOLS, PROXY_TYPES, type ProxyCatalog, type ProxyType } from "@/lib/proxies/provider";
 import { parseProxySpec } from "@/lib/proxies/spec";
 import { placeProxyOrder, quoteProxyNgn } from "@/lib/proxies/place-order";
-import { asType, credentialLines, getProxyOrders, PROXY_TYPE_LABEL } from "@/lib/proxies/orders";
+import { asType, credentialLines, getProxyOrders } from "@/lib/proxies/orders";
 import { esc, send } from "./api";
 import { claimPurchase, setPending, type Pending, type ProxyDraft } from "./accounts";
-import { balanceOf, fits, MENU_BUTTON, MENU_ROW, naira, pager, pairs, sendBlocks, shortOf, type Ctx, type Out } from "./ui";
+import { localeOf, type T } from "./i18n";
+import { balanceOf, fits, menuButton, menuRow, naira, pager, pairs, sendBlocks, shortOf, type Ctx, type Out } from "./ui";
 
 /**
  * Proxies: type → country → period → (mobile: operator, rotation · IPv6:
@@ -14,25 +15,21 @@ import { balanceOf, fits, MENU_BUTTON, MENU_ROW, naira, pager, pairs, sendBlocks
  * account's pending state, so buttons stay short.
  */
 
-const TYPE_NOTE: Record<ProxyType, string> = {
-  ipv4: "fast datacenter IPs",
-  isp: "residential-grade static IPs",
-  ipv6: "cheap, for sites that support IPv6",
-  mobile: "real mobile carrier IPs",
-};
-const PROXY_ROW = [{ text: "🌐 All proxy types", callback_data: "px" }];
+const typeLabel = (t: T, type: ProxyType) => t(`proxy.type.${type}`);
+const proxyRow = (t: T) => [{ text: t("proxy.allTypes"), callback_data: "px" }];
 
 async function notOnSale(out: Out) {
   if (await proxiesOnSale()) return false;
-  await out("Proxies aren't available right now. Please check back soon.", MENU_BUTTON);
+  await out(out.t("proxy.notOnSale"), menuButton(out.t));
   return true;
 }
 
 export async function showProxyTypes(out: Out) {
+  const { t } = out;
   if (await notOnSale(out)) return;
-  return out("🌐 <b>Proxies</b>\nWhich kind?", [
-    ...PROXY_TYPES.map((t) => [{ text: `${PROXY_TYPE_LABEL[t]} · ${TYPE_NOTE[t]}`, callback_data: `pt:${t}` }]),
-    MENU_ROW,
+  return out(t("proxy.title"), [
+    ...PROXY_TYPES.map((type) => [{ text: `${typeLabel(t, type)} · ${t(`proxy.note.${type}`)}`, callback_data: `pt:${type}` }]),
+    menuRow(t),
   ]);
 }
 
@@ -48,85 +45,91 @@ async function save(ctx: Ctx, spec: ProxyDraft) {
 
 /** Moves to whichever step is missing next. */
 export async function nextProxyStep(ctx: Ctx, spec: ProxyDraft, page = 0): Promise<unknown> {
+  const { t } = ctx.out;
   if (await notOnSale(ctx.out)) return;
   let catalog: ProxyCatalog;
   try {
     catalog = await getCatalog(spec.type);
   } catch {
-    return ctx.out("We couldn't load proxy options right now. Please try again.", [PROXY_ROW, MENU_ROW]);
+    return ctx.out(t("proxy.loadFailed"), [proxyRow(t), menuRow(t)]);
   }
-  const label = PROXY_TYPE_LABEL[spec.type];
+  const label = typeLabel(t, spec.type);
 
   if (!spec.country) {
     const per = 12;
     const list = catalog.countries.filter((c) => fits(`pco:${c.id}`));
-    return ctx.out(`🌐 <b>${label} proxies</b>\nPick a country:`, [
+    return ctx.out(t("proxy.pickCountry", { type: label }), [
       ...pairs(list.slice(page * per, page * per + per).map((c) => ({ text: c.name.slice(0, 28), callback_data: `pco:${c.id}` }))),
-      ...pager(page, list.length > (page + 1) * per, (p) => `pcp:${p}`),
-      PROXY_ROW,
-      MENU_ROW,
+      ...pager(t, page, list.length > (page + 1) * per, (p) => `pcp:${p}`),
+      proxyRow(t),
+      menuRow(t),
     ]);
   }
   const countryName = catalog.countries.find((c) => c.id === spec.country)?.name ?? spec.country;
 
   if (!spec.period) {
-    return ctx.out(`🌐 <b>${label}</b> · ${esc(countryName)}\nFor how long?`, [
-      ...pairs(catalog.periods.filter((p) => fits(`ppe:${p.id}`)).map((p) => ({ text: p.name, callback_data: `ppe:${p.id}` }))),
-      PROXY_ROW,
-      MENU_ROW,
+    const periods = catalog.periods.filter((p) => fits(`ppe:${p.id}`));
+    const names = await t.freeMany(periods.map((p) => p.name));
+    return ctx.out(t("proxy.howLong", { type: label, country: esc(countryName) }), [
+      ...pairs(periods.map((p, i) => ({ text: names[i], callback_data: `ppe:${p.id}` }))),
+      proxyRow(t),
+      menuRow(t),
     ]);
   }
 
   if (spec.type === "mobile") {
     const operators = catalog.operators?.[spec.country] ?? [];
     if (!spec.operator) {
-      if (!operators.length) return ctx.out(`No mobile operators in ${esc(countryName)} right now.`, [PROXY_ROW, MENU_ROW]);
-      return ctx.out(`📶 Which mobile operator in ${esc(countryName)}?`, [
+      if (!operators.length) return ctx.out(t("proxy.noOperators", { country: esc(countryName) }), [proxyRow(t), menuRow(t)]);
+      return ctx.out(t("proxy.whichOperator", { country: esc(countryName) }), [
         ...operators.filter((o) => fits(`pop:${o.id}`)).map((o) => [{ text: o.name, callback_data: `pop:${o.id}` }]),
-        PROXY_ROW,
-        MENU_ROW,
+        proxyRow(t),
+        menuRow(t),
       ]);
     }
     if (spec.rotation === undefined) {
       const op = operators.find((o) => o.id === spec.operator);
-      const rotations = op?.rotations ?? [{ id: 0, name: "By link" }];
-      return ctx.out("🔄 How often should the IP change?", [
-        ...pairs(rotations.map((r) => ({ text: r.name, callback_data: `pro:${r.id}` }))),
-        PROXY_ROW,
-        MENU_ROW,
+      const rotations = op?.rotations ?? [{ id: 0, name: t("proxy.byLink") }];
+      const names = op?.rotations ? await t.freeMany(rotations.map((r) => r.name)) : rotations.map((r) => r.name);
+      return ctx.out(t("proxy.rotation"), [
+        ...pairs(rotations.map((r, i) => ({ text: names[i], callback_data: `pro:${r.id}` }))),
+        proxyRow(t),
+        menuRow(t),
       ]);
     }
   }
 
   if (spec.type === "ipv6" && !spec.protocol) {
-    return ctx.out("Which protocol?", [IPV6_PROTOCOLS.map((p) => ({ text: p, callback_data: `ppr:${p}` })), PROXY_ROW, MENU_ROW]);
+    return ctx.out(t("proxy.protocol"), [IPV6_PROTOCOLS.map((p) => ({ text: p, callback_data: `ppr:${p}` })), proxyRow(t), menuRow(t)]);
   }
 
   if (!spec.quantity) {
     const qtys = [1, 2, 5, 10, 20].filter((n) => n <= MAX_PROXIES_PER_ORDER);
-    return ctx.out("How many proxies?", [qtys.map((n) => ({ text: String(n), callback_data: `pq:${n}` })), PROXY_ROW, MENU_ROW]);
+    return ctx.out(t("proxy.howMany"), [qtys.map((n) => ({ text: String(n), callback_data: `pq:${n}` })), proxyRow(t), menuRow(t)]);
   }
 
   return confirmProxy(ctx, spec, countryName, catalog);
 }
 
 async function confirmProxy(ctx: Ctx, draft: ProxyDraft, countryName: string, catalog: ProxyCatalog) {
+  const { t } = ctx.out;
   const spec = parseProxySpec(draft);
   if (!spec) return showProxyTypes(ctx.out);
   let total: number;
   try {
     total = await quoteProxyNgn(spec, "bot");
   } catch (err) {
-    return ctx.out(`❌ ${esc(err instanceof Error ? err.message : "Couldn't get a price")}`, [PROXY_ROW, MENU_ROW]);
+    const reason = err instanceof Error ? await t.free(err.message) : t("proxy.priceFailed");
+    return ctx.out(`❌ ${esc(reason)}`, [proxyRow(t), menuRow(t)]);
   }
-  const period = catalog.periods.find((p) => p.id === spec.period)?.name ?? spec.period;
-  const what = `${spec.quantity} × ${PROXY_TYPE_LABEL[spec.type]} proxy · ${esc(countryName)} · ${esc(period)}`;
+  const period = await t.free(catalog.periods.find((p) => p.id === spec.period)?.name ?? spec.period);
+  const what = t("proxy.what", { quantity: spec.quantity, type: typeLabel(t, spec.type), country: esc(countryName), period: esc(period) });
   const bal = await balanceOf(ctx.account);
   if (bal + 0.01 < total) return shortOf(ctx, what, total, bal, "px");
-  return ctx.out(`${what}\n💵 <b>${naira(total)}</b>\n\nBalance after: ${naira(bal - total)}`, [
-    [{ text: `✅ Buy · ${naira(total)}`, callback_data: "pb", style: "success" }],
-    PROXY_ROW,
-    MENU_ROW,
+  return ctx.out(t("proxy.confirm", { what, total: naira(total), after: naira(bal - total) }), [
+    [{ text: t("buy.button", { price: naira(total) }), callback_data: "pb", style: "success" }],
+    proxyRow(t),
+    menuRow(t),
   ]);
 }
 
@@ -172,30 +175,41 @@ export async function onProxyButton(ctx: Ctx, pending: Pending, cmd: string, a: 
 
 async function buyProxy(ctx: Ctx, draft: ProxyDraft) {
   const { account, chatId, out } = ctx;
+  const { t } = out;
   const spec = parseProxySpec(draft);
   if (!spec) return showProxyTypes(out);
-  if (await isUserSuspended(account.userId)) return out(SUSPENDED_MESSAGE, MENU_BUTTON);
+  if (await isUserSuspended(account.userId)) return out(esc(await t.free(SUSPENDED_MESSAGE)), menuButton(t));
   if (!(await claimPurchase(account.telegramId))) return;
-  await out("⏳ Ordering your proxies…");
+  await out(t("proxy.ordering"));
   const r = await placeProxyOrder(account.userId, spec, { channel: "bot" }).finally(() => setPending(account.telegramId, null));
-  if (!r.ok) return send(chatId, `❌ ${esc(r.error)}`, [PROXY_ROW, MENU_ROW]);
-  return send(chatId, "✅ <b>Proxies ordered.</b> They're usually ready within a minute or two.", [
-    [{ text: "🔄 Check if ready", callback_data: `po:${r.data.id}`, style: "primary" }],
-    MENU_ROW,
+  if (!r.ok) return send(chatId, `❌ ${esc(await t.free(r.error))}`, [proxyRow(t), menuRow(t)]);
+  return send(chatId, t("proxy.ordered"), [
+    [{ text: t("proxy.checkReady"), callback_data: `po:${r.data.id}`, style: "primary" }],
+    menuRow(t),
   ]);
 }
 
 /** A proxy order's status, with the proxies (ip:port:login:password) once issued. */
 export async function showProxyOrder(ctx: Ctx, id: string) {
+  const { t } = ctx.out;
   const o = (await getProxyOrders(ctx.account.userId)).find((r) => r.id === id);
-  if (!o) return ctx.out("Order not found.", MENU_BUTTON);
-  const head = `🌐 ${o.quantity} × ${PROXY_TYPE_LABEL[asType(o.proxyType)]} · ${esc(o.country)} · ${esc(o.period)}`;
+  if (!o) return ctx.out(t("proxy.notFound"), menuButton(t));
+  const head = `🌐 ${o.quantity} × ${typeLabel(t, asType(o.proxyType))} · ${esc(o.country)} · ${esc(await t.free(o.period))}`;
   if (o.status !== "active") {
-    const note = o.status === "processing" ? "⏳ Still being set up. Check again in a minute." : esc(o.status);
-    return ctx.out(`${head}\n${note}`, [[{ text: "🔄 Check again", callback_data: `po:${id}` }], MENU_ROW]);
+    const note = o.status === "processing" ? t("proxy.settingUp") : esc(await t.free(o.status));
+    return ctx.out(`${head}\n${note}`, [[{ text: t("proxy.checkAgain"), callback_data: `po:${id}` }], menuRow(t)]);
   }
-  const expires = o.expiresAt ? `\nValid until ${new Date(o.expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}` : "";
-  await ctx.out(`${head}\n✅ Ready${expires}\n\nFormat: ip:port:login:password`);
-  await sendBlocks((t) => send(ctx.chatId, t), credentialLines(o).join("\n"), esc);
-  return send(ctx.chatId, "Also saved under 📦 My orders.", [MENU_ROW]);
+  const expires = o.expiresAt ? `\n${t("proxy.validUntil", { date: formatDate(new Date(o.expiresAt), t.lang) })}` : "";
+  await ctx.out(`${head}\n${t("proxy.ready")}${expires}\n\n${t("proxy.format")}`);
+  await sendBlocks((text) => send(ctx.chatId, text), credentialLines(o).join("\n"), esc);
+  return send(ctx.chatId, t("proxy.saved", { orders: t("menu.orders") }), [menuRow(t)]);
+}
+
+function formatDate(d: Date, lang: string): string {
+  const opts = { day: "numeric", month: "short", year: "numeric" } as const;
+  try {
+    return d.toLocaleDateString(localeOf(lang), opts);
+  } catch {
+    return d.toLocaleDateString("en-GB", opts);
+  }
 }

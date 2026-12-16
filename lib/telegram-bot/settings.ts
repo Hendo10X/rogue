@@ -33,7 +33,7 @@ export const DEFAULT_TEXTS: BotTexts = {
     "Failed orders are refunded to your wallet automatically.",
     "Need help? Tap 💬 Text support.",
     "",
-    "Commands: /menu /otp /proxies /2fa /fund /balance /orders",
+    "Commands: /menu /otp /proxies /2fa /fund /balance /orders /language",
   ].join("\n"),
 };
 

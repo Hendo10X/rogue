@@ -5,6 +5,8 @@ import { telegramAccount } from "@/db/schema";
 import { requireAdmin } from "@/lib/admin-route";
 import { SITE_URL } from "@/lib/site";
 import { shopBotConfigured, tg } from "@/lib/telegram-bot/api";
+import { botCommands, languageReady, setCommandsFor, translator } from "@/lib/telegram-bot/i18n";
+import { LANGUAGES } from "@/lib/i18n/languages";
 
 export const dynamic = "force-dynamic";
 
@@ -48,18 +50,10 @@ export async function POST() {
     drop_pending_updates: true,
   });
   if (!ok) return NextResponse.json({ error: "Telegram didn't accept the connection. Check the bot token." }, { status: 502 });
-  await tg("setMyCommands", {
-    commands: [
-      { command: "menu", description: "Main menu" },
-      { command: "otp", description: "OTP numbers" },
-      { command: "proxies", description: "Buy proxies" },
-      { command: "2fa", description: "Get a 2FA login code" },
-      { command: "fund", description: "Fund your wallet" },
-      { command: "balance", description: "Your balance" },
-      { command: "orders", description: "Your numbers and proxies" },
-      { command: "connect", description: "Connect your Rogue Socials account" },
-      { command: "help", description: "How it works" },
-    ],
-  });
+  await tg("setMyCommands", { commands: botCommands(await translator("en")) });
+  // The / menu in each language that's already translated (others get theirs once translated).
+  for (const l of LANGUAGES) {
+    if (l.code !== "en" && (await languageReady(l.code))) await setCommandsFor(l.code).catch(() => undefined);
+  }
   return NextResponse.json({ ok: true });
 }

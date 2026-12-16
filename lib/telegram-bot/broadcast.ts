@@ -4,13 +4,15 @@ import { telegramAccount } from "@/db/schema";
 import { getSetting, setSetting } from "@/lib/admin-auth";
 import { send, type Keyboard } from "./api";
 import { renderText } from "./settings";
+import { languageOf, translator } from "./i18n";
 
 /**
  * Announcements from Admin → Telegram bot to every member (e.g. "OTP numbers
  * are now cheaper"). Sent in batches of 25, about 25 messages a second (under
  * Telegram's limit): the admin page asks for one batch at a time and shows
  * progress, so no long-running job or cron is needed. If the page is closed
- * midway, "Continue" picks up where it stopped.
+ * midway, "Continue" picks up where it stopped. Each member gets it in their
+ * own bot language (translated once per language, then reused).
  */
 
 export type Broadcast = {
@@ -56,8 +58,15 @@ export async function broadcastHistory(): Promise<Broadcast[]> {
   return read<Broadcast[]>(HISTORY, []);
 }
 
-function keyboard(b: Broadcast["button"]): Keyboard | undefined {
-  return b ? [[{ text: b.text, url: b.url }]] : undefined;
+function keyboard(b: Broadcast["button"], buttonText?: string): Keyboard | undefined {
+  return b ? [[{ text: buttonText ?? b.text, url: b.url }]] : undefined;
+}
+
+/** The announcement (text + button) in one language. */
+async function localised(b: Pick<Broadcast, "text" | "button">, lang: string): Promise<{ text: string; keyboard?: Keyboard }> {
+  const t = await translator(lang);
+  const [text, button] = await t.freeMany([b.text, b.button?.text ?? ""]);
+  return { text: renderText(text), keyboard: keyboard(b.button, button || undefined) };
 }
 
 export function validButton(text?: string, url?: string): Broadcast["button"] | "invalid" {
@@ -102,17 +111,25 @@ export async function sendNextBatch(id: string): Promise<Broadcast> {
   if (!b || b.id !== id) throw new Error("That announcement isn't running.");
   if (b.status !== "sending") return b;
 
-  const rows: { telegramId: string; chatId: string }[] = await db
-    .select({ telegramId: telegramAccount.telegramId, chatId: telegramAccount.chatId })
+  const rows: { telegramId: string; chatId: string; language: string | null; telegramLanguage: string | null }[] = await db
+    .select({
+      telegramId: telegramAccount.telegramId,
+      chatId: telegramAccount.chatId,
+      language: telegramAccount.language,
+      telegramLanguage: telegramAccount.telegramLanguage,
+    })
     .from(telegramAccount)
     .where(b.cursor ? and(isMember, gt(telegramAccount.telegramId, b.cursor)) : isMember)
     .orderBy(asc(telegramAccount.telegramId))
     .limit(BATCH);
 
-  const text = renderText(b.text);
+  // Translate once per language in this batch, all at the same time.
+  const langs = [...new Set(rows.map((r) => languageOf(r)))];
+  const versions = new Map(await Promise.all(langs.map(async (l) => [l, await localised(b, l)] as const)));
   for (const r of rows) {
     // A member who blocked the bot fails; the rest carry on.
-    const ok = await send(r.chatId, text, keyboard(b.button));
+    const v = versions.get(languageOf(r))!;
+    const ok = await send(r.chatId, v.text, v.keyboard);
     if (ok) b.sent++;
     else b.failed++;
     b.cursor = r.telegramId;
@@ -134,10 +151,11 @@ export async function sendTest(text: string, button: Broadcast["button"], userna
   const name = username.trim().replace(/^@/, "");
   if (!name) return false;
   const [acc] = await db
-    .select({ chatId: telegramAccount.chatId })
+    .select({ chatId: telegramAccount.chatId, language: telegramAccount.language, telegramLanguage: telegramAccount.telegramLanguage })
     .from(telegramAccount)
     .where(and(isMember, eq(sql`lower(${telegramAccount.username})`, name.toLowerCase())))
     .limit(1);
   if (!acc) return false;
-  return !!(await send(acc.chatId, renderText(text), keyboard(button)));
+  const v = await localised({ text, button }, languageOf(acc));
+  return !!(await send(acc.chatId, v.text, v.keyboard));
 }

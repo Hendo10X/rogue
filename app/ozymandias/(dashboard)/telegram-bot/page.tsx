@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { PageHeader, SectionLabel } from "@/components/page-header";
 import { ShopBotSettings } from "@/components/admin/shop-bot-settings";
+import { BotTranslations } from "@/components/admin/bot-translations";
 
 type Texts = { welcome: string; join: string; help: string };
 type Settings = {
@@ -62,6 +63,7 @@ export default function TelegramBotAdminPage() {
         <ShopBotSettings />
         <Prices />
       </div>
+      <BotTranslations />
       <Announcements />
       <Messages />
     </div>

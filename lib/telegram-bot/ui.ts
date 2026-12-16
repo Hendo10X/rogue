@@ -2,16 +2,24 @@ import { formatAmount } from "@/lib/currency";
 import { getWalletBalance } from "@/lib/wallet";
 import type { Button, Keyboard } from "./api";
 import type { MemberAccount } from "./accounts";
+import type { T } from "./i18n";
 
-/** Where a reply goes: edit the pressed message, or send a new one. */
-export type Out = (text: string, keyboard?: Keyboard) => Promise<unknown>;
+/**
+ * Where a reply goes: edit the pressed message, or send a new one. `out.t`
+ * translates into the customer's language (lib/telegram-bot/i18n.ts).
+ */
+export type Out = ((text: string, keyboard?: Keyboard) => Promise<unknown>) & { t: T };
+
+export function makeOut(t: T, deliver: (text: string, keyboard?: Keyboard) => Promise<unknown>): Out {
+  return Object.assign(deliver, { t });
+}
 
 /** Everything a member screen needs. `chatId` is for extra messages (long deliveries). */
 export type Ctx = { out: Out; chatId: number; account: MemberAccount };
 
 export const naira = (n: number | string) => `₦${formatAmount(n)}`;
-export const MENU_ROW: Button[] = [{ text: "🏠 Menu", callback_data: "m" }];
-export const MENU_BUTTON: Keyboard = [MENU_ROW];
+export const menuRow = (t: T): Button[] => [{ text: t("nav.menu"), callback_data: "m" }];
+export const menuButton = (t: T): Keyboard => [menuRow(t)];
 export const PAGE = 8;
 
 export async function balanceOf(account: MemberAccount): Promise<number> {
@@ -27,10 +35,10 @@ export function pairs(buttons: Button[]): Keyboard {
 }
 
 /** "⬅️ Back" / "More ➡️" for a paged list; `cb(page)` builds the button data. */
-export function pager(page: number, hasMore: boolean, cb: (p: number) => string): Keyboard {
+export function pager(t: T, page: number, hasMore: boolean, cb: (p: number) => string): Keyboard {
   const nav = [
-    ...(page > 0 ? [{ text: "⬅️ Back", callback_data: cb(page - 1) }] : []),
-    ...(hasMore ? [{ text: "More ➡️", callback_data: cb(page + 1) }] : []),
+    ...(page > 0 ? [{ text: t("nav.back"), callback_data: cb(page - 1) }] : []),
+    ...(hasMore ? [{ text: t("nav.more"), callback_data: cb(page + 1) }] : []),
   ];
   return nav.length ? [nav] : [];
 }
@@ -40,10 +48,12 @@ export const fits = (data: string) => new TextEncoder().encode(data).length <= 6
 
 /** The "not enough balance" screen, with a fund button. */
 export function shortOf(ctx: Ctx, what: string, total: number, balance: number, back: string) {
-  return ctx.out(
-    `${what} costs <b>${naira(total)}</b>, but your balance is ${naira(balance)}.\n\nAdd <b>${naira(Math.ceil(total - balance))}</b> or more first.`,
-    [[{ text: "💰 Fund wallet", callback_data: "fund", style: "success" }], [{ text: "⬅️ Back", callback_data: back }], MENU_ROW],
-  );
+  const { t } = ctx.out;
+  return ctx.out(t("short.body", { what, total: naira(total), balance: naira(balance), need: naira(Math.ceil(total - balance)) }), [
+    [{ text: t("menu.fund"), callback_data: "fund", style: "success" }],
+    [{ text: t("nav.back"), callback_data: back }],
+    menuRow(t),
+  ]);
 }
 
 /** Sends long text (deliveries) as one or more <pre> blocks; Telegram caps messages at 4096 characters. */
