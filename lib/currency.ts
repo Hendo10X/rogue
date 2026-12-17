@@ -245,9 +245,25 @@ export function toApiAmount(value: string | number | null | undefined): string {
 /** Format an amount already expressed in `code`. */
 export function formatMoney(amount: number, code: string): string {
   const meta = getCurrencyMeta(code);
-  const value = amount.toLocaleString(meta.locale, {
-    minimumFractionDigits: meta.decimals,
-    maximumFractionDigits: meta.decimals,
-  });
+  let min = meta.decimals;
+  let max = meta.decimals;
+  const size = Math.abs(amount);
+  if (meta.code !== "NGN" && size > 0) {
+    if (size < 1) {
+      // $0.0043 each would show as "$0.00": keep two meaningful digits.
+      max = Math.min(6, Math.max(2, 1 - Math.floor(Math.log10(size))));
+    } else if (meta.decimals === 0 && size < 1000 && !Number.isInteger(amount)) {
+      // ₽12.62 each, not "₽13": whole roubles make bulk totals look wrong.
+      min = max = 2;
+    }
+  }
+  const value = amount.toLocaleString(meta.locale, { minimumFractionDigits: min, maximumFractionDigits: max });
   return `${meta.symbol}${value}`;
+}
+
+/** A ₦ amount shown in `code`. Without a rate for it, shows the true ₦ amount, never ₦240 as "₽240". */
+export function formatFromNgn(ngn: number, code: string, rates: Record<string, number>): string {
+  const c = code.toUpperCase();
+  if (c !== "NGN" && (!rates.NGN || !rates[c])) return formatMoney(ngn, "NGN");
+  return formatMoney(convertFromNgn(ngn, c, rates), c);
 }

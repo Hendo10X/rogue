@@ -7,7 +7,7 @@ import {
   useMemo,
   useState,
 } from "react";
-import { convertFromNgn, formatMoney } from "@/lib/currency";
+import { convertFromNgn, formatFromNgn } from "@/lib/currency";
 
 interface CurrencyContextValue {
   currency: string;
@@ -46,8 +46,7 @@ export function CurrencyProvider({
       rates,
       setCurrency,
       convert: (ngn: number) => convertFromNgn(ngn, currency, rates),
-      format: (ngn: number) =>
-        formatMoney(convertFromNgn(ngn, currency, rates), currency),
+      format: (ngn: number) => formatFromNgn(ngn, currency, rates),
     }),
     [currency, rates, setCurrency],
   );

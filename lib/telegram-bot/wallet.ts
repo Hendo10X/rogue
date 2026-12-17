@@ -3,7 +3,7 @@ import { db } from "@/db/drizzle";
 import { user } from "@/db/schema";
 import { esc } from "./api";
 import { setPending, type MemberAccount } from "./accounts";
-import { availableFundMethods, createFundingLink, manualFunding, manualFundingOn, MAX_FUND, MIN_FUND, type FundMethod } from "./funding";
+import { availableFundMethods, createFundingLink, cryptoUsd, manualFunding, manualFundingOn, MAX_FUND, MIN_FUND, type FundMethod } from "./funding";
 import { balanceOf, MENU_BUTTON, MENU_ROW, naira, pairs, type Ctx, type Out } from "./ui";
 
 /** Balance and funding (every website payment method). */
@@ -43,16 +43,21 @@ export async function gotFundAmount(ctx: Ctx, text: string) {
 export async function chooseMethod(ctx: Ctx, amount: number) {
   const { out } = ctx;
   if (!Number.isFinite(amount) || amount < MIN_FUND || amount > MAX_FUND) return showFund(out);
-  const [methods, bankOn] = await Promise.all([availableFundMethods(), manualFundingOn()]);
+  const [all, bankOn] = await Promise.all([availableFundMethods(), manualFundingOn()]);
+  const methods = all.filter((m) => amount >= m.min);
+  const tooSmall = all.find((m) => amount < m.min);
+  const note = tooSmall ? `\n\n${tooSmall.label}: from ${naira(tooSmall.min)}.` : "";
   const bank = bankOn ? [[{ text: "🏦 Bank transfer", callback_data: "fbk" }]] : [];
-  if (methods.length === 1 && !bankOn) return startFunding(ctx, methods[0].id, amount);
+  if (!methods.length && tooSmall) {
+    return out(`${tooSmall.label}: please add ${naira(tooSmall.min)} or more.`, [...bank, [{ text: "⬅️ Change amount", callback_data: "fund" }], MENU_ROW]);
+  }
   if (!methods.length && !bankOn) return out("Wallet top-ups are paused for a short while. Please check back soon.", [MENU_ROW]);
-  if (methods.length === 1) return startFunding(ctx, methods[0].id, amount);
+  if (methods.length === 1 && !tooSmall) return startFunding(ctx, methods[0].id, amount);
   if (!methods.length) return out("Online payments aren't available right now. You can pay by bank transfer instead.", [
     ...bank,
     MENU_ROW,
   ]);
-  return out(`How do you want to pay <b>${naira(amount)}</b>?`, [
+  return out(`How do you want to pay <b>${naira(amount)}</b>?${note}`, [
     ...methods.map((m) => [{ text: m.label, callback_data: `fp:${m.id}:${amount}` }]),
     ...bank,
     [{ text: "⬅️ Change amount", callback_data: "fund" }],
@@ -62,12 +67,13 @@ export async function chooseMethod(ctx: Ctx, amount: number) {
 
 export async function startFunding(ctx: Ctx, method: FundMethod, amount: number) {
   const m = (await availableFundMethods()).find((x) => x.id === method);
-  if (!m || !Number.isFinite(amount) || amount < MIN_FUND || amount > MAX_FUND) return showFund(ctx.out);
+  if (!m || !Number.isFinite(amount) || amount < m.min || amount > MAX_FUND) return showFund(ctx.out);
   const [u] = await db.select({ email: user.email, name: user.name }).from(user).where(eq(user.id, ctx.account.userId)).limit(1);
   try {
     const link = await createFundingLink(method, { userId: ctx.account.userId, email: u?.email ?? "", name: u?.name ?? "Customer" }, amount);
+    const usd = method === "nowpayments" ? ` ($${(await cryptoUsd(amount)).toFixed(2)})` : "";
     return ctx.out(
-      `Tap below to pay <b>${naira(amount)}</b> by ${m.note}. Your wallet is credited automatically and I'll message you here once it's in.`,
+      `Tap below to pay <b>${naira(amount)}</b>${usd} by ${m.note}. Your wallet is credited automatically and I'll message you here once it's in.`,
       [[{ text: `Pay ${naira(amount)}`, url: link, style: "success" }], MENU_ROW],
     );
   } catch {

@@ -23,6 +23,10 @@ Researched 2026-11-08. These two replace 5sim.net for Tools → OTP numbers.
 - **Status:** `/sms/check {orderid}` → `status` 1 = waiting, 3 = code received (`sms`, `full_sms`), 6 = refunded. `/sms/cancel {orderid}` refunds. Numbers expire after 20 minutes (`expires_in: 1200`).
 - **Rate limits:** 600/min per endpoint, but `/sms/check` and `/sms/stock` allow 200/min and `/sms/cancel` 150/min. Without a key: 20/min per IP. **150 failed orders in 5 minutes pauses ordering for 5 minutes, and a success rate under 10% pauses it for up to 6 hours.** So we check stock before buying and never retry a failed buy in a loop.
 
+## Price options
+
+Customers see every price an app is on sale at (Grizzly's price levels, SMSPool's pools above the success-rate minimum), in the shop and the Telegram bot. An option is identified by its ₦ price only, so the provider and our cost are never sent out (`lib/otp/options.ts`). A dearer Grizzly level is bought with `minPrice` = `maxPrice` = its price. Orders without a picked option use the rules below.
+
 ## How Rogue picks a provider
 
 For each country + app the customer picks:

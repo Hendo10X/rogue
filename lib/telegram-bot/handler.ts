@@ -1,7 +1,7 @@
 import { answer, edit, send } from "./api";
 import { getOrCreateAccount, isMember, setPending, type BotAccount, type MemberAccount, type Pending, type TgUser } from "./accounts";
 import { balanceOf, MENU_BUTTON, naira, type Ctx, type Out } from "./ui";
-import { buyOtp, cancelOtp, checkOtp, confirmOtp, searchOtpCountries, showOtpApps, showOtpCountries } from "./otp";
+import { buyOtp, cancelOtp, checkOtp, confirmOtp, searchOtpCountries, showOtpApps, showOtpCountries, showOtpOptions } from "./otp";
 import { onProxyButton, showProxyOrder, showProxyTypes } from "./proxies";
 import { askFundAmount, chooseMethod, gotFundAmount, showBalance, showBankTransfer, showFund, startFunding } from "./wallet";
 import { showOrders } from "./orders";
@@ -74,7 +74,7 @@ async function onCallback(cb: Callback): Promise<unknown> {
   if (!msg || msg.chat.type !== "private") return void answer(cb.id);
   const { account } = await getOrCreateAccount(cb.from, msg.chat.id);
   const out: Out = (text, kb) => edit(msg.chat.id, msg.message_id, text, kb);
-  const [cmd, a, b] = (cb.data ?? "").split(":");
+  const [cmd, a, b, c] = (cb.data ?? "").split(":");
   void answer(cb.id);
 
   if (!isMember(account)) {
@@ -124,9 +124,9 @@ async function onCallback(cb: Callback): Promise<unknown> {
     case "oc":
       return showOtpApps(out, a, Number(b) || 0);
     case "ov":
-      return confirmOtp(ctx, a, b);
+      return Number(c) > 0 ? confirmOtp(ctx, a, b, Number(c)) : showOtpOptions(ctx, a, b);
     case "ob":
-      return buyOtp(ctx, a, b);
+      return buyOtp(ctx, a, b, Number(c) > 0 ? Number(c) : undefined);
     case "on":
       return checkOtp(ctx, a);
     case "ox":

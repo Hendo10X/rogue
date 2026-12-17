@@ -4,6 +4,8 @@ import { getOrCreateWallet } from "@/lib/wallet";
 import { getManualFunding, type ManualFunding } from "@/lib/manual-funding";
 import { getGatewaysOff } from "@/lib/payment-gateways";
 import { SITE_URL } from "@/lib/site";
+import { getForeignUSDtoNGNRate } from "@/lib/currency";
+import { createNowpaymentsInvoice } from "@/lib/nowpayments";
 
 export const MIN_FUND = 1000;
 export const MAX_FUND = 10_000_000;
@@ -13,12 +15,13 @@ export const MAX_FUND = 10_000_000;
  * Each one creates the same kind of deposit row as the website (tx_ref
  * "dep_…"), so the existing webhooks credit it and message the bot customer.
  */
-// Crypto (Plisio) was removed after Plisio's security incident (Nov 2026).
-export type FundMethod = "flutterwave" | "korapay";
+export type FundMethod = "flutterwave" | "korapay" | "nowpayments";
 
-export const FUND_METHODS: { id: FundMethod; label: string; note: string; env: string }[] = [
-  { id: "korapay", label: "💳 Card / transfer (Korapay)", note: "card or bank transfer", env: "KORAPAY_SECRET_KEY" },
-  { id: "flutterwave", label: "💳 Card / transfer / USSD (Flutterwave)", note: "card, transfer or USSD", env: "FLUTTERWAVE_SECRET_KEY" },
+export const FUND_METHODS: { id: FundMethod; label: string; note: string; env: string; min: number }[] = [
+  { id: "korapay", label: "💳 Card / transfer (Korapay)", note: "card or bank transfer", env: "KORAPAY_SECRET_KEY", min: MIN_FUND },
+  { id: "flutterwave", label: "💳 Card / transfer / USSD (Flutterwave)", note: "card, transfer or USSD", env: "FLUTTERWAVE_SECRET_KEY", min: MIN_FUND },
+  // Same minimum as the website: coins have minimums of a few dollars.
+  { id: "nowpayments", label: "🪙 Crypto (USDT, BTC, ETH…)", note: "crypto, in any coin", env: "NOWPAYMENTS_API_KEY", min: 5000 },
 ];
 
 /** Methods that have their keys set and aren't switched off in admin. */
@@ -34,7 +37,7 @@ export async function manualFundingOn(): Promise<boolean> {
 
 type Customer = { userId: string; email: string; name: string };
 
-async function newDeposit(c: Customer, provider: "flutterwave" | "korapay", amount: string) {
+async function newDeposit(c: Customer, provider: FundMethod, amount: string) {
   const wallet = await getOrCreateWallet(c.userId, "NGN");
   const id = crypto.randomUUID();
   const ref = `dep_${id.replace(/-/g, "")}`;
@@ -59,7 +62,28 @@ async function newDeposit(c: Customer, provider: "flutterwave" | "korapay", amou
 /** Starts a top-up and returns the hosted payment link to send the customer to. */
 export async function createFundingLink(method: FundMethod, c: Customer, amountNgn: number): Promise<string> {
   const amount = Math.round(amountNgn);
+  if (method === "nowpayments") return cryptoLink(c, amount);
   return method === "flutterwave" ? flutterwaveLink(c, amount) : korapayLink(c, amount);
+}
+
+/** What a crypto top-up of this many ₦ costs, in USD (the website's rate). */
+export async function cryptoUsd(amountNgn: number): Promise<number> {
+  return Math.round((amountNgn / (await getForeignUSDtoNGNRate())) * 100) / 100;
+}
+
+/** NOWPayments' hosted page, as on the website; its webhook credits the wallet and messages the customer. */
+async function cryptoLink(c: Customer, amount: number): Promise<string> {
+  const dep = await newDeposit(c, "nowpayments", String(amount));
+  const invoice = await createNowpaymentsInvoice({
+    orderId: dep.ref,
+    priceUsd: await cryptoUsd(amount),
+    description: `Rogue wallet top-up ₦${amount.toLocaleString("en-NG")}`,
+    ipnUrl: `${SITE_URL}/api/webhooks/nowpayments`,
+    successUrl: `${SITE_URL}/api/telegram/paid`,
+    cancelUrl: `${SITE_URL}/api/telegram/paid`,
+  });
+  await dep.insert({ invoiceUrl: invoice.invoiceUrl });
+  return invoice.invoiceUrl;
 }
 
 async function flutterwaveLink(c: Customer, amount: number): Promise<string> {

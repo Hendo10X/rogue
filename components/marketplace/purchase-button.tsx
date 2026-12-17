@@ -43,9 +43,11 @@ export function PurchaseButton({
   bulkPrice,
 }: PurchaseButtonProps) {
   const router = useRouter();
-  const { format } = useCurrency();
+  const { format, currency: shownIn } = useCurrency();
   const [open, setOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
+  // What's typed in the box, so it can be cleared to type e.g. 500.
+  const [typed, setTyped] = useState("1");
   const [loading, setLoading] = useState(false);
 
   const balance = parseFloat(userBalance);
@@ -114,10 +116,13 @@ export function PurchaseButton({
                 type="number"
                 min={1}
                 max={stock}
-                value={quantity}
-                onChange={(e) =>
-                  setQuantity(Math.max(1, Math.min(stock, parseInt(e.target.value, 10) || 1)))
-                }
+                value={typed}
+                onChange={(e) => {
+                  const q = Math.max(1, Math.min(stock, parseInt(e.target.value, 10) || 1));
+                  setQuantity(q);
+                  setTyped(e.target.value === "" ? "" : String(q));
+                }}
+                onBlur={() => setTyped(String(quantity))}
                 className="h-10 tabular-nums"
               />
             </div>
@@ -127,6 +132,16 @@ export function PurchaseButton({
                 <p className="mt-2 text-base font-semibold tabular-nums">
                   {format(total)}
                 </p>
+                {quantity > 1 && (
+                  <p className="mt-1 text-xs text-muted-foreground tabular-nums">
+                    {quantity.toLocaleString()} × {format(isBulk ? bulkPrice! : unit)}
+                  </p>
+                )}
+                {shownIn !== "NGN" && (
+                  <p translate="no" className="notranslate mt-1 text-xs text-muted-foreground tabular-nums">
+                    = ₦{Math.round(total).toLocaleString("en-NG")}
+                  </p>
+                )}
                 {isBulk && <p className="mt-1 text-xs text-emerald-400">Bulk price applied · {format(unit - bulkPrice!)} off each</p>}
               </div>
               <div className="rounded-xl bg-white/[0.03] px-4 py-3">
@@ -145,7 +160,10 @@ export function PurchaseButton({
             {hasBulk && !isBulk && stock >= bulk.minQty && (
               <button
                 type="button"
-                onClick={() => setQuantity(bulk.minQty)}
+                onClick={() => {
+                  setQuantity(bulk.minQty);
+                  setTyped(String(bulk.minQty));
+                }}
                 className="rounded-xl bg-emerald-400/10 px-4 py-3 text-left text-xs text-emerald-300 hover:bg-emerald-400/15"
               >
                 Buy {bulk.minQty} or more and pay {format(bulkPrice!)} each ({format(unit - bulkPrice!)} off). Tap to buy {bulk.minQty}.
