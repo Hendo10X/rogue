@@ -6,6 +6,7 @@ import { motion, useInView, useReducedMotion } from "motion/react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { CheckmarkCircle02Icon } from "@hugeicons/core-free-icons";
 
+import { Price } from "@/components/currency-provider";
 import { cn } from "@/lib/utils";
 
 const TICK = 100;
@@ -67,7 +68,7 @@ export function DeliveryDemo() {
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">Instagram · Aged 2016 · USA</p>
-          <p className="text-xs text-muted-foreground">₦9,500 · auto-delivered</p>
+          <p className="text-xs text-muted-foreground"><Price ngn={9500} /> · auto-delivered</p>
         </div>
         <span className="rounded-full bg-white/[0.05] px-2.5 py-1 font-mono text-xs text-[#ffb27a] tabular-nums">
           {(clamped / 1000).toFixed(1)}s

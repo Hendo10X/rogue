@@ -359,10 +359,11 @@ export function ProxyShop() {
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 {info.name}
-                {quoting ? " · pricing…" : price != null ? ` · ${format(price)} total` : ""}
+                <span translate="no" className="notranslate">{quoting ? " · …" : price != null ? ` · ${format(price)}` : ""}</span>
               </p>
               <Button onClick={buy} disabled={buying || quoting || price == null}>
-                {buying ? "Buying…" : price != null ? `Buy for ${format(price)}` : "Buy"}
+                {buying ? "Buying…" : "Buy"}
+                {!buying && price != null && <span translate="no" className="notranslate">&nbsp;{format(price)}</span>}
               </Button>
             </div>
           </section>

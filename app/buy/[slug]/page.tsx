@@ -13,6 +13,7 @@ import { getHiddenServiceIds } from "@/lib/boosting/hidden";
 import * as boosting from "@/lib/boosting/provider";
 import { LANDING_PAGES, getLandingBySlug } from "@/lib/landing";
 import { SITE_URL } from "@/lib/site";
+import { Price } from "@/components/currency-provider";
 import { Navbar } from "@/components/navbar";
 import Footer from "@/components/Footer";
 
@@ -46,8 +47,6 @@ export async function generateMetadata({
     twitter: { card: "summary_large_image", title: cfg.metaTitle, description: cfg.metaDescription },
   };
 }
-
-const ngn = (n: number) => `₦${Math.round(n).toLocaleString("en-US")}`;
 
 interface PreviewItem {
   title: string;
@@ -264,7 +263,7 @@ export default async function LandingPage({
                       )}
                     </div>
                     <div className="flex items-center justify-between">
-                      <span className="text-sm font-semibold tabular-nums">{ngn(it.price)}</span>
+                      <span className="text-sm font-semibold tabular-nums"><Price ngn={it.price} /></span>
                       <span className="subtext text-[0.6875rem] text-muted-foreground tabular-nums">
                         {it.stock.toLocaleString("en-US")} in stock
                       </span>
@@ -280,7 +279,7 @@ export default async function LandingPage({
                   <div key={i} className="flex flex-col justify-between gap-4 surface rounded-2xl p-5">
                     <p className="line-clamp-2 text-sm font-medium">{c.category}</p>
                     <p className="text-sm font-semibold tabular-nums">
-                      from {ngn(c.from)}{" "}
+                      from <Price ngn={c.from} />{" "}
                       <span className="subtext text-xs font-normal text-muted-foreground">/ 1,000</span>
                     </p>
                   </div>

@@ -7,7 +7,7 @@ import { formatDistanceToNow } from "date-fns";
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { formatAmount } from "@/lib/currency";
+import { Price } from "@/components/currency-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -125,7 +125,7 @@ export function LogRequestForm() {
                 <div className="flex items-center justify-between gap-3">
                   <p className="min-w-0 truncate text-sm font-medium">
                     {r.platform} · {r.quantity}
-                    {r.budgetNgn ? ` · up to ₦${formatAmount(r.budgetNgn)}` : ""}
+                    {r.budgetNgn ? <> · up to <Price ngn={r.budgetNgn} /></> : null}
                   </p>
                   <Badge variant={r.status === "fulfilled" ? "default" : "secondary"}>{REQUEST_STATUS_LABEL[r.status] ?? r.status}</Badge>
                 </div>

@@ -185,7 +185,7 @@ export default async function DashboardPage() {
       {/* Quick actions */}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <QuickTile href="/marketplace" icon={PackageIcon} label="Buy accounts" hint="Aged & fresh" />
-        <QuickTile href="/boosting" icon={Rocket01Icon} label="Boost a profile" hint="From ₦180 / 1k" />
+        <QuickTile href="/boosting" icon={Rocket01Icon} label="Boost a profile" hint={<>From <Price ngn={180} /> / 1k</>} />
         <QuickTile href="/tools/proxies" icon={Globe02Icon} label="Proxies" hint="Private IPv4" />
         <QuickTile href="/tutorials" icon={BookOpen01Icon} label="Tutorials" hint="Guides & videos" />
         <QuickTile href="/wallet/deposit" icon={Wallet01Icon} label="Fund wallet" hint="Card, bank, crypto" />
@@ -261,7 +261,7 @@ function QuickTile({
   href: string;
   icon: typeof Wallet01Icon;
   label: string;
-  hint: string;
+  hint: React.ReactNode;
 }) {
   return (
     <SpotlightCard href={href} className="flex flex-col gap-6 p-5">

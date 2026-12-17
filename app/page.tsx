@@ -24,6 +24,7 @@ import { SUPPORT_EMAIL } from "@/lib/site";
 import { FAQ_ITEMS } from "@/lib/faq";
 import { Button } from "@/components/ui/button";
 import { SpotlightCard } from "@/components/ui/spotlight-card";
+import { Price } from "@/components/currency-provider";
 import { Navbar } from "@/components/navbar";
 import Footer from "@/components/Footer";
 import { AnnouncementBanner } from "@/components/announcement-banner";
@@ -179,7 +180,7 @@ export default async function Home() {
                   Followers, likes, views and comments, priced per 1,000.
                 </p>
                 <p className="mt-8 text-4xl font-semibold tracking-[-0.04em] tabular-nums">
-                  <span className="text-rogue-gradient">₦180</span>
+                  <span className="text-rogue-gradient"><Price ngn={180} /></span>
                   <span className="ml-1.5 text-sm font-normal tracking-normal text-muted-foreground">/ 1k from</span>
                 </p>
                 <CardLink>See services</CardLink>

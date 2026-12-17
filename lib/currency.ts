@@ -123,6 +123,21 @@ export function fundingCurrency(displayCurrency: string, language: string): stri
   return LANGUAGE_TO_CURRENCY[language] ?? "USD";
 }
 
+// Languages spoken where prices are in the country's own currency anyway.
+const HOME_LANGUAGES = ["en", "ha", "yo", "ig"];
+// A language shared by countries: keep these when the visitor's country already gives one of them.
+const LANGUAGE_ALSO: Record<string, string[]> = { pt: ["EUR"], fr: ["CAD"], ru: ["KZT", "UZS"], ms: ["IDR"] };
+
+/**
+ * The currency prices show in until the visitor picks one: their country's, or
+ * the one of the language they chose (Russian on a Nigerian IP or VPN → roubles).
+ */
+export function defaultCurrency(countryCurrency: string, language: string): string {
+  if (HOME_LANGUAGES.includes(language)) return countryCurrency;
+  if (LANGUAGE_ALSO[language]?.includes(countryCurrency)) return countryCurrency;
+  return LANGUAGE_TO_CURRENCY[language] ?? (countryCurrency === "NGN" ? "USD" : countryCurrency);
+}
+
 /** Naira added to the dollar rate for crypto and foreign payments (env FOREIGN_RATE_MARKUP, default 150). */
 export function foreignRateMarkup(): number {
   const n = Number(process.env.FOREIGN_RATE_MARKUP ?? "150");
