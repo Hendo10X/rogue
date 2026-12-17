@@ -5,6 +5,7 @@ import { isUserSuspended, SUSPENDED_MESSAGE } from "@/lib/suspension";
 import { getApps, getCountries, getOtpPricer, otpOnSale } from "@/lib/otp/settings";
 import { outOfStockApps } from "@/lib/otp/stock";
 import { placeOtpOrder } from "@/lib/otp/place-order";
+import { pickOption, pricedOptions } from "@/lib/otp/options";
 import { cancelAndRefund, getOtpOrders, OTP_WAIT_MINUTES } from "@/lib/otp/orders";
 import { appLabel } from "@/lib/otp/labels";
 import { countryLabel } from "@/lib/otp/catalog";
@@ -70,40 +71,72 @@ export async function showOtpApps(out: Out, country: string, page: number) {
   if (await notOnSale(out)) return;
   let apps: Awaited<ReturnType<typeof appsFor>>;
   try {
-    apps = (await appsFor(country)).filter((a) => fits(`ob:${country}:${a.name}`));
+    apps = (await appsFor(country)).filter((a) => fits(`ob:${country}:${a.name}:9999999`));
   } catch {
     return out("We couldn't load the apps for this country. Please try again.", [OTP_ROW, MENU_ROW]);
   }
   if (!apps.length) return out(`No numbers for ${esc(countryLabel(country))} right now.`, [OTP_ROW, MENU_ROW]);
   const per = 10;
   return out(`📱 <b>${esc(countryLabel(country))}</b>\nPick the app you need a code for:`, [
-    ...apps.slice(page * per, page * per + per).map((a) => [{ text: `${a.label.slice(0, 36)} · ${naira(a.priceNgn)}`, callback_data: `ov:${country}:${a.name}` }]),
+    ...apps.slice(page * per, page * per + per).map((a) => [{ text: `${a.label.slice(0, 32)} · from ${naira(a.priceNgn)}`, callback_data: `ov:${country}:${a.name}` }]),
     ...pager(page, apps.length > (page + 1) * per, (p) => `oc:${country}:${p}`),
     OTP_ROW,
     MENU_ROW,
   ]);
 }
 
-export async function confirmOtp(ctx: Ctx, country: string, app: string) {
-  const apps = await appsFor(country).catch(() => []);
-  const a = apps.find((x) => x.name === app);
+/** The different prices for one app (like GrizzlySMS shows them); one price goes straight to the buy screen. */
+export async function showOtpOptions(ctx: Ctx, country: string, app: string): Promise<unknown> {
+  if (await notOnSale(ctx.out)) return;
+  let list: Awaited<ReturnType<typeof pricedOptions>>;
+  try {
+    list = await pricedOptions(country, app, "bot");
+  } catch {
+    return ctx.out("We couldn't load the prices for this app. Please try again.", [[{ text: "⬅️ Back", callback_data: `oc:${country}:0` }], MENU_ROW]);
+  }
+  if (list.length === 1) return confirmOtp(ctx, country, app, list[0].option.priceNgn);
+  if (!list.length) return ctx.out("This app just sold out for this country.", [[{ text: "⬅️ Back", callback_data: `oc:${country}:0` }], MENU_ROW]);
+  return ctx.out(
+    `📱 <b>${esc(appLabel(app))}</b> · ${esc(countryLabel(country))}\nPick an option. If one doesn't get your code, cancel it for a refund and try another:`,
+    [
+      ...list.map(({ option: o }, i) => [
+        {
+          text: `${i + 1}. ${naira(o.priceNgn)} · ${o.stock.toLocaleString("en-NG")} available${o.successRate !== null ? ` · ${Math.round(o.successRate)}% success` : ""}`,
+          callback_data: `ov:${country}:${app}:${o.priceNgn}`,
+        },
+      ]),
+      [{ text: "⬅️ Back", callback_data: `oc:${country}:0` }],
+      MENU_ROW,
+    ],
+  );
+}
+
+export async function confirmOtp(ctx: Ctx, country: string, app: string, priceNgn: number): Promise<unknown> {
+  const list = await pricedOptions(country, app, "bot").catch(() => []);
+  const picked = pickOption(list, priceNgn);
+  // That price went while they were choosing: show what's on sale now.
+  if (!picked && list.length) return showOtpOptions(ctx, country, app);
+  const a = picked && { label: appLabel(app), priceNgn: picked.option.priceNgn };
   if (!a) return ctx.out("This app just sold out for this country.", [[{ text: "⬅️ Back", callback_data: `oc:${country}:0` }], MENU_ROW]);
   const bal = await balanceOf(ctx.account);
   const what = `A ${esc(a.label)} number (${esc(countryLabel(country))})`;
   if (bal + 0.01 < a.priceNgn) return shortOf(ctx, what, a.priceNgn, bal, `oc:${country}:0`);
   return ctx.out(
     `${what} for <b>${naira(a.priceNgn)}</b>?\n\nUse it within ${OTP_WAIT_MINUTES} minutes. If no code arrives, cancel for a full refund (or it's refunded automatically).\n\nBalance after: about ${naira(bal - a.priceNgn)}`,
-    [[{ text: `✅ Buy · ${naira(a.priceNgn)}`, callback_data: `ob:${country}:${app}`, style: "success" }], [{ text: "⬅️ Back", callback_data: `oc:${country}:0` }]],
+    [[{ text: `✅ Buy · ${naira(a.priceNgn)}`, callback_data: `ob:${country}:${app}:${a.priceNgn}`, style: "success" }], [{ text: "⬅️ Back", callback_data: list.length > 1 ? `ov:${country}:${app}` : `oc:${country}:0` }]],
   );
 }
 
-export async function buyOtp(ctx: Ctx, country: string, app: string) {
+export async function buyOtp(ctx: Ctx, country: string, app: string, priceNgn?: number) {
   const { account, chatId, out } = ctx;
   if (await isUserSuspended(account.userId)) return out(SUSPENDED_MESSAGE, MENU_BUTTON);
   if (!(await claimPurchase(account.telegramId))) return;
   await out("⏳ Getting your number…");
-  const r = await placeOtpOrder(account.userId, { country, app }, { channel: "bot" }).finally(() => setPending(account.telegramId, null));
-  if (!r.ok) return send(chatId, `❌ ${esc(r.error)}`, [[{ text: "⬅️ Back", callback_data: `oc:${country}:0` }], MENU_ROW]);
+  const r = await placeOtpOrder(account.userId, { country, app, priceNgn }, { channel: "bot" }).finally(() => setPending(account.telegramId, null));
+  if (!r.ok) {
+    const back = r.extra?.optionGone ? `ov:${country}:${app}` : `oc:${country}:0`;
+    return send(chatId, `❌ ${esc(r.error)}`, [[{ text: r.extra?.optionGone ? "🔄 See other options" : "⬅️ Back", callback_data: back }], MENU_ROW]);
+  }
   return send(
     chatId,
     `📱 Your ${esc(appLabel(app))} number:\n\n<code>${esc(r.data.number)}</code>\n\nEnter it in ${esc(appLabel(app))}, then tap <b>Check for code</b>.`,

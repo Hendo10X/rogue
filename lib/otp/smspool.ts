@@ -151,6 +151,37 @@ export const smspool: OtpProvider = {
     return null;
   },
 
+  async options(country, app, { minSuccessRate }): Promise<Quote[]> {
+    const cat = await catalog();
+    const cid = cat.countries.get(country);
+    const sid = serviceId(cat, app);
+    if (cid === undefined || !sid) return [];
+    const rows = await call<PoolPrice[]>("/request/pricing", { country: cid, service: sid });
+    const pools = (Array.isArray(rows) ? rows : [])
+      .map((r) => ({ pool: String(r.pool), price: Number(r.price) }))
+      .filter((p) => p.price > 0)
+      .sort((a, b) => a.price - b.price)
+      .slice(0, 6);
+    const found = await Promise.all(
+      pools.map(async (p): Promise<Quote | null> => {
+        // One pool not answering just leaves it off the list.
+        try {
+          const [price, stock] = await Promise.all([
+            call<{ price?: unknown; success_rate?: unknown }>("/request/price", { country: cid, service: sid, pool: p.pool }),
+            call<{ amount?: unknown }>("/sms/stock", { country: cid, service: sid, pool: p.pool }),
+          ]);
+          const amount = Number(stock?.amount);
+          const rate = Number(price?.success_rate);
+          if (!(amount > 0) || (Number.isFinite(rate) && rate < minSuccessRate)) return null;
+          return { provider: "smspool", priceUsd: Number(price?.price) || p.price, stock: amount, pool: p.pool, successRate: Number.isFinite(rate) ? rate : undefined };
+        } catch {
+          return null;
+        }
+      }),
+    );
+    return found.filter((q): q is Quote => !!q).sort((a, b) => a.priceUsd - b.priceUsd);
+  },
+
   async buy(country, app, quote) {
     const cat = await catalog();
     const cid = cat.countries.get(country);
