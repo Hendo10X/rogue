@@ -7,18 +7,20 @@ import type { Channel } from "@/lib/bot-pricing";
 import { forgetApps, getApps, otpOnSale, otpPriceNgn } from "./settings";
 import { buyNumber, cancelNumber, fetchAppLive, type Quote } from "./provider";
 import { looksOutOfStock, markOutOfStock } from "./stock";
+import { pickOption, pricedOptions } from "./options";
 
 export type OtpOrderPlaced = { ok: true; id: string; number: string };
 
 /**
  * Buys an OTP number for a user: asks every switched-on provider (GrizzlySMS,
- * SMSPool) for a live price, charges the wallet at the cheapest, then buys
- * from that provider capped at that price. Any failure after the charge
+ * SMSPool) for a live price, charges the wallet at the option the customer
+ * picked (the cheapest when they didn't pick one), then buys from that provider capped at that price. Any failure after the charge
  * refunds it. Used by the website (/api/otp/order) and the Telegram bot.
  */
 export async function placeOtpOrder(
   userId: string,
-  input: { country: string; app: string },
+  /** priceNgn: the option the customer picked (lib/otp/options.ts). */
+  input: { country: string; app: string; priceNgn?: number },
   { channel = "web" }: { channel?: Channel } = {},
 ): Promise<OrderResult<OtpOrderPlaced>> {
   if (!(await otpOnSale())) return fail(503, "OTP numbers aren't available right now.");
@@ -35,18 +37,31 @@ export async function placeOtpOrder(
   };
 
   let quote: Quote;
+  let pickedNgn: number | null = null;
+  // Other prices are still on sale: one empty option must not hide the whole app.
+  let othersOnSale = false;
   try {
     if (!(await getApps(country)).some((a) => a.name === appName)) return soldOut();
     // Fresh check right before charging: the list on screen may be a few seconds old.
-    const live = await fetchAppLive(country, appName);
-    if (!live) return soldOut();
-    quote = live;
+    if (input.priceNgn !== undefined) {
+      const options = await pricedOptions(country, appName, channel);
+      if (!options.length) return soldOut();
+      const picked = pickOption(options, input.priceNgn);
+      if (!picked) return fail(409, "That option just sold out or changed price. Please pick another.", { optionGone: true });
+      quote = picked.quote;
+      pickedNgn = picked.option.priceNgn;
+      othersOnSale = options.length > 1;
+    } else {
+      const live = await fetchAppLive(country, appName);
+      if (!live) return soldOut();
+      quote = live;
+    }
   } catch {
     return fail(502, "We couldn't get a price right now. Please try again.");
   }
   const costUsd = quote.priceUsd;
   // The bot charges its own price when an admin set one; the website its usual price.
-  const amount = await otpPriceNgn(costUsd, channel);
+  const amount = pickedNgn ?? (await otpPriceNgn(costUsd, channel));
   const total = amount.toFixed(2);
 
   const wallet = await getOrCreateWallet(userId, "NGN");
@@ -75,7 +90,10 @@ export async function placeOtpOrder(
     console.error("[OTP] buying number failed", err);
     await refund("otp_buy_failed");
     // The provider quoted it but had no number to give: hide it for this country.
-    if (looksOutOfStock(err instanceof Error ? err.message : String(err))) return soldOut(true);
+    if (looksOutOfStock(err instanceof Error ? err.message : String(err))) {
+      if (othersOnSale) return fail(409, "That option just sold out or changed price. Please pick another.", { optionGone: true });
+      return soldOut(true);
+    }
     return fail(502, "We couldn't get a number right now. You haven't been charged — please try again in a few minutes.");
   }
 

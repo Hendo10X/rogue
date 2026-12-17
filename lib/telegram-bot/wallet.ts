@@ -3,7 +3,7 @@ import { db } from "@/db/drizzle";
 import { user } from "@/db/schema";
 import { esc } from "./api";
 import { setPending, type MemberAccount } from "./accounts";
-import { availableFundMethods, createFundingLink, manualFunding, manualFundingOn, MAX_FUND, MIN_FUND, type FundMethod } from "./funding";
+import { availableFundMethods, createFundingLink, cryptoUsd, manualFunding, manualFundingOn, MAX_FUND, MIN_FUND, type FundMethod } from "./funding";
 import { balanceOf, menuButton, menuRow, naira, pairs, type Ctx, type Out } from "./ui";
 
 /** Balance and funding (every website payment method). */
@@ -48,13 +48,16 @@ export async function chooseMethod(ctx: Ctx, amount: number) {
   const { out } = ctx;
   const { t } = out;
   if (!Number.isFinite(amount) || amount < MIN_FUND || amount > MAX_FUND) return showFund(out);
-  const [methods, bankOn] = await Promise.all([availableFundMethods(), manualFundingOn()]);
+  const [all, bankOn] = await Promise.all([availableFundMethods(), manualFundingOn()]);
+  const methods = all.filter((m) => amount >= m.min);
+  const tooSmall = all.find((m) => amount < m.min);
+  const from = tooSmall ? t("fund.methodFrom", { method: t(`method.${tooSmall.id}.label`), min: naira(tooSmall.min) }) : "";
   const bank = bankOn ? [[{ text: t("fund.bank"), callback_data: "fbk" }]] : [];
-  if (methods.length === 1 && !bankOn) return startFunding(ctx, methods[0].id, amount);
+  if (!methods.length && tooSmall) return out(from, [...bank, [{ text: t("fund.changeAmount"), callback_data: "fund" }], menuRow(t)]);
   if (!methods.length && !bankOn) return out(t("fund.paused"), [menuRow(t)]);
-  if (methods.length === 1) return startFunding(ctx, methods[0].id, amount);
+  if (methods.length === 1 && !tooSmall) return startFunding(ctx, methods[0].id, amount);
   if (!methods.length) return out(t("fund.onlineOff"), [...bank, menuRow(t)]);
-  return out(t("fund.chooseMethod", { amount: naira(amount) }), [
+  return out(t("fund.chooseMethod", { amount: naira(amount) }) + (from && `\n\n${from}`), [
     ...methods.map((m) => [{ text: t(`method.${m.id}.label`), callback_data: `fp:${m.id}:${amount}` }]),
     ...bank,
     [{ text: t("fund.changeAmount"), callback_data: "fund" }],
@@ -65,11 +68,13 @@ export async function chooseMethod(ctx: Ctx, amount: number) {
 export async function startFunding(ctx: Ctx, method: FundMethod, amount: number) {
   const { t } = ctx.out;
   const m = (await availableFundMethods()).find((x) => x.id === method);
-  if (!m || !Number.isFinite(amount) || amount < MIN_FUND || amount > MAX_FUND) return showFund(ctx.out);
+  if (!m || !Number.isFinite(amount) || amount < m.min || amount > MAX_FUND) return showFund(ctx.out);
   const [u] = await db.select({ email: user.email, name: user.name }).from(user).where(eq(user.id, ctx.account.userId)).limit(1);
   try {
     const link = await createFundingLink(method, { userId: ctx.account.userId, email: u?.email ?? "", name: u?.name ?? "Customer" }, amount);
-    return ctx.out(t("fund.payLink", { amount: naira(amount), method: t(`method.${m.id}.note`) }), [
+    // Crypto is paid in dollars, so show those too.
+    const shown = method === "nowpayments" ? `${naira(amount)} ($${(await cryptoUsd(amount)).toFixed(2)})` : naira(amount);
+    return ctx.out(t("fund.payLink", { amount: shown, method: t(`method.${m.id}.note`) }), [
       [{ text: t("fund.payButton", { amount: naira(amount) }), url: link, style: "success" }],
       menuRow(t),
     ]);

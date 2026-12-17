@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { cn } from "@/lib/utils";
-import { formatAmount } from "@/lib/currency";
+import { useCurrency } from "@/components/currency-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -91,6 +91,7 @@ function typeName(id?: string) {
 /** Buy proxies from the wallet and see the credentials. */
 export function ProxyShop() {
   const queryClient = useQueryClient();
+  const { format } = useCurrency();
   const [state, setState] = useState<State | null>(null);
   const [type, setType] = useState<ProxyType>("isp");
   const [country, setCountry] = useState("");
@@ -358,10 +359,10 @@ export function ProxyShop() {
             <div className="flex items-center justify-between gap-3">
               <p className="text-sm text-muted-foreground">
                 {info.name}
-                {quoting ? " · pricing…" : price != null ? ` · ₦${formatAmount(price)} total` : ""}
+                {quoting ? " · pricing…" : price != null ? ` · ${format(price)} total` : ""}
               </p>
               <Button onClick={buy} disabled={buying || quoting || price == null}>
-                {buying ? "Buying…" : price != null ? `Buy for ₦${formatAmount(price)}` : "Buy"}
+                {buying ? "Buying…" : price != null ? `Buy for ${format(price)}` : "Buy"}
               </Button>
             </div>
           </section>
@@ -375,7 +376,7 @@ export function ProxyShop() {
             <div key={o.id} className="surface flex flex-col gap-3 rounded-2xl p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium">
-                  {o.quantity} × {typeName(o.proxyType)} · {o.country} · {o.period} · ₦{formatAmount(o.amount)}
+                  {o.quantity} × {typeName(o.proxyType)} · {o.country} · {o.period} · {format(parseFloat(o.amount))}
                 </p>
                 <Badge variant={o.status === "active" ? "default" : "secondary"}>
                   {o.status === "processing" ? "Setting up…" : o.status}

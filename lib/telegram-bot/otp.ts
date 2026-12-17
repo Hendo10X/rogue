@@ -5,6 +5,7 @@ import { isUserSuspended, SUSPENDED_MESSAGE } from "@/lib/suspension";
 import { getApps, getCountries, getOtpPricer, otpOnSale } from "@/lib/otp/settings";
 import { outOfStockApps } from "@/lib/otp/stock";
 import { placeOtpOrder } from "@/lib/otp/place-order";
+import { pickOption, pricedOptions } from "@/lib/otp/options";
 import { cancelAndRefund, getOtpOrders, OTP_WAIT_MINUTES } from "@/lib/otp/orders";
 import { appLabel } from "@/lib/otp/labels";
 import { countryLabel } from "@/lib/otp/catalog";
@@ -74,42 +75,80 @@ export async function showOtpApps(out: Out, country: string, page: number) {
   if (await notOnSale(out)) return;
   let apps: Awaited<ReturnType<typeof appsFor>>;
   try {
-    apps = (await appsFor(country)).filter((a) => fits(`ob:${country}:${a.name}`));
+    apps = (await appsFor(country)).filter((a) => fits(`ob:${country}:${a.name}:9999999`));
   } catch {
     return out(t("otp.appsFailed"), [otpRow(t), menuRow(t)]);
   }
   if (!apps.length) return out(t("otp.noNumbers", { country: esc(countryLabel(country)) }), [otpRow(t), menuRow(t)]);
   const per = 10;
   return out(t("otp.pickApp", { country: esc(countryLabel(country)) }), [
-    ...apps.slice(page * per, page * per + per).map((a) => [{ text: `${a.label.slice(0, 36)} · ${naira(a.priceNgn)}`, callback_data: `ov:${country}:${a.name}` }]),
+    ...apps.slice(page * per, page * per + per).map((a) => [{ text: `${a.label.slice(0, 32)} · ${t("otp.from", { price: naira(a.priceNgn) })}`, callback_data: `ov:${country}:${a.name}` }]),
     ...pager(t, page, apps.length > (page + 1) * per, (p) => `oc:${country}:${p}`),
     otpRow(t),
     menuRow(t),
   ]);
 }
 
-export async function confirmOtp(ctx: Ctx, country: string, app: string) {
+/** The different prices for one app (like GrizzlySMS shows them); one price goes straight to the buy screen. */
+export async function showOtpOptions(ctx: Ctx, country: string, app: string): Promise<unknown> {
   const { t } = ctx.out;
-  const apps = await appsFor(country).catch(() => []);
-  const a = apps.find((x) => x.name === app);
+  if (await notOnSale(ctx.out)) return;
+  const back = [{ text: t("nav.back"), callback_data: `oc:${country}:0` }];
+  let list: Awaited<ReturnType<typeof pricedOptions>>;
+  try {
+    list = await pricedOptions(country, app, "bot");
+  } catch {
+    return ctx.out(t("otp.optionsFailed"), [back, menuRow(t)]);
+  }
+  if (list.length === 1) return confirmOtp(ctx, country, app, list[0].option.priceNgn);
+  if (!list.length) return ctx.out(t("otp.soldOut"), [back, menuRow(t)]);
+  return ctx.out(t("otp.pickOption", { app: esc(appLabel(app)), country: esc(countryLabel(country)) }), [
+    ...list.map(({ option: o }, i) => [
+      {
+        text: [
+          `${i + 1}. ${naira(o.priceNgn)}`,
+          t("otp.available", { count: o.stock.toLocaleString("en-NG") }),
+          ...(o.successRate !== null ? [t("otp.success", { rate: Math.round(o.successRate) })] : []),
+        ].join(" · "),
+        callback_data: `ov:${country}:${app}:${o.priceNgn}`,
+      },
+    ]),
+    back,
+    menuRow(t),
+  ]);
+}
+
+export async function confirmOtp(ctx: Ctx, country: string, app: string, priceNgn: number): Promise<unknown> {
+  const { t } = ctx.out;
+  const list = await pricedOptions(country, app, "bot").catch(() => []);
+  const picked = pickOption(list, priceNgn);
+  // That price went while they were choosing: show what's on sale now.
+  if (!picked && list.length) return showOtpOptions(ctx, country, app);
+  const a = picked && { label: appLabel(app), priceNgn: picked.option.priceNgn };
   if (!a) return ctx.out(t("otp.soldOut"), [[{ text: t("nav.back"), callback_data: `oc:${country}:0` }], menuRow(t)]);
   const bal = await balanceOf(ctx.account);
   const what = t("otp.what", { app: esc(a.label), country: esc(countryLabel(country)) });
   if (bal + 0.01 < a.priceNgn) return shortOf(ctx, what, a.priceNgn, bal, `oc:${country}:0`);
   return ctx.out(t("otp.confirm", { what, price: naira(a.priceNgn), minutes: OTP_WAIT_MINUTES, after: naira(bal - a.priceNgn) }), [
-    [{ text: t("buy.button", { price: naira(a.priceNgn) }), callback_data: `ob:${country}:${app}`, style: "success" }],
-    [{ text: t("nav.back"), callback_data: `oc:${country}:0` }],
+    [{ text: t("buy.button", { price: naira(a.priceNgn) }), callback_data: `ob:${country}:${app}:${a.priceNgn}`, style: "success" }],
+    [{ text: t("nav.back"), callback_data: list.length > 1 ? `ov:${country}:${app}` : `oc:${country}:0` }],
   ]);
 }
 
-export async function buyOtp(ctx: Ctx, country: string, app: string) {
+export async function buyOtp(ctx: Ctx, country: string, app: string, priceNgn?: number) {
   const { account, chatId, out } = ctx;
   const { t } = out;
   if (await isUserSuspended(account.userId)) return out(esc(await t.free(SUSPENDED_MESSAGE)), menuButton(t));
   if (!(await claimPurchase(account.telegramId))) return;
   await out(t("otp.getting"));
-  const r = await placeOtpOrder(account.userId, { country, app }, { channel: "bot" }).finally(() => setPending(account.telegramId, null));
-  if (!r.ok) return send(chatId, `❌ ${esc(await t.free(r.error))}`, [[{ text: t("nav.back"), callback_data: `oc:${country}:0` }], menuRow(t)]);
+  const r = await placeOtpOrder(account.userId, { country, app, priceNgn }, { channel: "bot" }).finally(() => setPending(account.telegramId, null));
+  if (!r.ok) {
+    const gone = !!r.extra?.optionGone;
+    return send(chatId, `❌ ${esc(await t.free(r.error))}`, [
+      [{ text: gone ? t("otp.otherOptions") : t("nav.back"), callback_data: gone ? `ov:${country}:${app}` : `oc:${country}:0` }],
+      menuRow(t),
+    ]);
+  }
   return send(
     chatId,
     t("otp.yourNumber", { app: esc(appLabel(app)), number: esc(r.data.number), button: t("otp.check").replace(/^🔄\s*/, "") }),

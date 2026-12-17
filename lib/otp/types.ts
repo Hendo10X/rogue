@@ -15,6 +15,8 @@ export type Quote = {
   /** SMSPool only: the pool this price is from, and its success rate (%). */
   pool?: string;
   successRate?: number;
+  /** Grizzly only: a dearer price level, so buy at exactly this price, not the cheapest. */
+  exact?: boolean;
 };
 
 export type OtpCheck = {
@@ -34,6 +36,8 @@ export interface OtpProvider {
   apps(country: string): Promise<ProviderApp[]>;
   /** Live stock and price, or null when it can't sell this right now. */
   quote(country: string, app: string, opts: { minSuccessRate: number }): Promise<Quote | null>;
+  /** Every price this can be bought at right now, cheapest first. */
+  options(country: string, app: string, opts: { minSuccessRate: number }): Promise<Quote[]>;
   buy(country: string, app: string, quote: Quote): Promise<BoughtNumber>;
   check(numberId: string): Promise<OtpCheck>;
   cancel(numberId: string): Promise<void>;

@@ -3,7 +3,7 @@ import { getOrCreateAccount, isMember, setPending, type BotAccount, type MemberA
 import { balanceOf, makeOut, menuButton, naira, type Ctx, type Out } from "./ui";
 import { languageOf, translator } from "./i18n";
 import { pickLanguage, showLanguages } from "./lang";
-import { buyOtp, cancelOtp, checkOtp, confirmOtp, searchOtpCountries, showOtpApps, showOtpCountries } from "./otp";
+import { buyOtp, cancelOtp, checkOtp, confirmOtp, searchOtpCountries, showOtpApps, showOtpCountries, showOtpOptions } from "./otp";
 import { onProxyButton, showProxyOrder, showProxyTypes } from "./proxies";
 import { askFundAmount, chooseMethod, gotFundAmount, showBalance, showBankTransfer, showFund, startFunding } from "./wallet";
 import { showOrders } from "./orders";
@@ -78,7 +78,7 @@ async function onCallback(cb: Callback): Promise<unknown> {
   if (!msg || msg.chat.type !== "private") return void answer(cb.id);
   const { account } = await getOrCreateAccount(cb.from, msg.chat.id);
   let out = makeOut(await translator(languageOf(account)), (text, kb) => edit(msg.chat.id, msg.message_id, text, kb));
-  const [cmd, a, b] = (cb.data ?? "").split(":");
+  const [cmd, a, b, c] = (cb.data ?? "").split(":");
 
   // Language works before connecting too, so the join screen can be read.
   if (cmd === "lg") {
@@ -144,9 +144,9 @@ async function onCallback(cb: Callback): Promise<unknown> {
     case "oc":
       return showOtpApps(out, a, Number(b) || 0);
     case "ov":
-      return confirmOtp(ctx, a, b);
+      return Number(c) > 0 ? confirmOtp(ctx, a, b, Number(c)) : showOtpOptions(ctx, a, b);
     case "ob":
-      return buyOtp(ctx, a, b);
+      return buyOtp(ctx, a, b, Number(c) > 0 ? Number(c) : undefined);
     case "on":
       return checkOtp(ctx, a);
     case "ox":

@@ -101,6 +101,40 @@ test("Grizzly: prices from the cheapest level that has numbers; buys capped at i
   await assert.rejects(grizzly.buy("us", "whatsapp", q!), /NO_NUMBERS/);
 });
 
+test("Every price option is listed, and a dearer Grizzly one is bought at exactly its price", async () => {
+  routes = { ...grizzlyBase, ...smspoolBase };
+  routes["grizzly:getPricesV2"] = (u) => ({ [u.searchParams.get("country")!]: { wa: { "0.95": 3, "0.50": 0, "0.60": 20, "1.40": 65 } } });
+  const { grizzly } = await import("../lib/otp/grizzly");
+  const { smspool } = await import("../lib/otp/smspool");
+  const g = await grizzly.options("us", "whatsapp", { minSuccessRate: 60 });
+  assert.deepEqual(g, [
+    { provider: "grizzly", priceUsd: 0.6, stock: 20 },
+    { provider: "grizzly", priceUsd: 0.95, stock: 3, exact: true },
+    { provider: "grizzly", priceUsd: 1.4, stock: 65, exact: true },
+  ]);
+  let sent: URL | null = null;
+  routes["grizzly:getNumber"] = (u) => ((sent = u), "ACCESS_NUMBER:1:12025550123");
+  await grizzly.buy("us", "whatsapp", g[2]);
+  assert.equal(sent!.searchParams.get("minPrice"), "1.4");
+  assert.equal(sent!.searchParams.get("maxPrice"), "1.4");
+  // Pools under the success minimum stay off the list.
+  assert.deepEqual((await smspool.options("us", "whatsapp", { minSuccessRate: 60 })).map((q) => q.pool), ["12"]);
+  assert.deepEqual((await smspool.options("us", "whatsapp", { minSuccessRate: 50 })).map((q) => q.pool), ["7", "12"]);
+});
+
+test("Small ₦ prices convert without rounding away, and never show ₦ as another currency", async () => {
+  const { formatFromNgn, formatMoney } = await import("../lib/currency");
+  const rates = { NGN: 1500, USD: 1, RUB: 80, VND: 25000 };
+  const plain = (s: string) => s.replace(/\s/g, " ");
+  assert.equal(formatFromNgn(240, "RUB", rates), "₽12,80");
+  assert.equal(plain(formatFromNgn(240_000, "RUB", rates)), "₽12 800");
+  assert.equal(formatFromNgn(240, "USD", rates), "$0.16");
+  assert.equal(formatFromNgn(6, "USD", rates), "$0.004");
+  assert.equal(formatFromNgn(240, "NGN", rates), "₦240");
+  assert.equal(formatFromNgn(240, "RUB", { USD: 1, NGN: 1500 }), "₦240");
+  assert.equal(formatMoney(500, "RUB"), "₽500");
+});
+
 test("SMSPool: skips pools under the success-rate minimum; pins the buy to the chosen pool", async () => {
   routes = { ...smspoolBase };
   const { smspool } = await import("../lib/otp/smspool");

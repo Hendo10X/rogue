@@ -4,7 +4,7 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db/drizzle";
 import * as schemaModule from "@/db/schema";
-import { otpOrder, telegramAccount, user, wallet } from "@/db/schema";
+import { deposit, otpOrder, telegramAccount, user, wallet } from "@/db/schema";
 
 let passed = 0;
 let failed = 0;
@@ -14,6 +14,10 @@ function check(name: string, cond: boolean, detail?: unknown) {
 }
 
 // Every Telegram API call is recorded instead of sent.
+const invoices: { price_amount?: number; order_id?: string }[] = [];
+const bought: { min: string | null; max: string | null }[] = [];
+let levels: Record<string, number> = { "0.5": 20, "1": 7 };
+let buyAnswer = "ACCESS_NUMBER:555:12025550123";
 const sent: { method: string; chatId?: number | string; text?: string; keyboard?: unknown }[] = [];
 process.env.TELEGRAM_SHOP_BOT_TOKEN = "test-token";
 process.env.RESEND_API_KEY = "re_test"; // emails are attempted and fail quietly (fetch is mocked)
@@ -24,6 +28,23 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? "{}"));
     sent.push({ method, chatId: body.chat_id, text: body.text, keyboard: body.reply_markup?.inline_keyboard });
     return new Response(JSON.stringify({ ok: true, result: { message_id: 1, username: "roguetestbot" } }));
+  }
+  if (url.includes("api.nowpayments.io")) {
+    invoices.push(JSON.parse(String(init?.body ?? "{}")));
+    return new Response(JSON.stringify({ id: 77, invoice_url: "https://nowpayments.io/payment/?iid=77" }));
+  }
+  if (url.includes("grizzlysms")) {
+    const q = new URL(url).searchParams;
+    const answers: Record<string, unknown> = {
+      getCountries: { "187": { id: 187, eng: "USA", visible: 1 } },
+      getServicesList: { services: [{ code: "wa", name: "Whatsapp" }] },
+      getPricesV2: { "187": { wa: levels } },
+    };
+    if (q.get("action") === "getNumber") {
+      bought.push({ min: q.get("minPrice"), max: q.get("maxPrice") });
+      return new Response(buyAnswer);
+    }
+    return new Response(JSON.stringify(answers[q.get("action")!] ?? "BAD_ACTION"));
   }
   if (url.includes("exchangerate")) return new Response(JSON.stringify({ rates: { NGN: 1500 } }));
   return new Response("not mocked", { status: 500 });
@@ -143,13 +164,50 @@ async function main() {
   check("only one announcement sends at a time", await broadcast.startBroadcast("a", null).then(() => broadcast.startBroadcast("b", null).then(() => false, () => true)).catch(() => false));
   check("bad button refused", broadcast.validButton("Open", "http://not-https") === "invalid");
 
+  console.log("\n5b. OTP price options");
+  process.env.GRIZZLY_API_KEY = "test-grizzly";
+  const { setProviderSettings } = await import("@/lib/otp/provider");
+  await setProviderSettings({ grizzly: true });
+  await setOtpSettings({ enabled: true });
+  const bal = async () => Number((await db.select().from(wallet).where(eq(wallet.userId, webId)))[0].balance);
+  await tap("oc:us:0");
+  check("app list shows the lowest price", lastKeyboard().includes("WhatsApp · from ₦1,130"), lastKeyboard());
+  await tap("ov:us:whatsapp");
+  check("both prices offered", lastKeyboard().includes("ov:us:whatsapp:1130") && lastKeyboard().includes("ov:us:whatsapp:2250") && /20 available/.test(lastKeyboard()), lastKeyboard());
+  check("supplier name never shown", !/grizzly/i.test(lastText() + lastKeyboard()));
+  await tap("ov:us:whatsapp:2250");
+  check("confirm uses the picked price", lastText().includes("₦2,250") && lastKeyboard().includes("ob:us:whatsapp:2250"), lastText());
+  await tap("ob:us:whatsapp:2250");
+  check("picked option bought at exactly its price", bought.at(-1)?.min === "1" && bought.at(-1)?.max === "1", bought);
+  check("charged the picked price once", (await bal()) === 12500 - 2250, await bal());
+  buyAnswer = "NO_NUMBERS";
+  await tap("ob:us:whatsapp:2250");
+  check("empty option refunded, others offered", (await bal()) === 12500 - 2250 && lastKeyboard().includes("ov:us:whatsapp"), lastText());
+  await tap("oc:us:0");
+  check("app stays on sale when one option is empty", lastKeyboard().includes("WhatsApp"), lastKeyboard());
+  levels = { "0.5": 20, "1.2": 7 };
+  await tap("ob:us:whatsapp:2250");
+  check("never charged a price they didn't pick", (await bal()) === 12500 - 2250 && /changed price/.test(lastText()), lastText());
+
+  console.log("\n5c. Crypto top-ups in the bot");
+  process.env.NOWPAYMENTS_API_KEY = "test-now";
+  process.env.KORAPAY_SECRET_KEY = "test-kora";
+  await tap("f:10000");
+  check("crypto offered", lastKeyboard().includes("fp:nowpayments:10000"), lastKeyboard());
+  await tap("fp:nowpayments:10000");
+  check("crypto link sent with the dollar price", lastKeyboard().includes("nowpayments.io/payment") && lastText().includes("$6.06"), lastText());
+  const [dep] = await db.select().from(deposit).where(eq(deposit.provider, "nowpayments"));
+  check("deposit saved as pending for the webhook", dep?.status === "pending" && Number(dep.amount) === 10000 && dep.plisioOrderNumber === invoices[0].order_id, dep);
+  await tap("f:2000");
+  check("small amounts say crypto starts at ₦5,000", /5,000/.test(lastText()) && !lastKeyboard().includes("fp:nowpayments"), lastText());
+
   console.log("\n6. Disconnecting");
   await unlinkTelegram(webId);
   const [acc3] = await db.select().from(telegramAccount).where(eq(telegramAccount.telegramId, "4242"));
-  check("link cleared, wallet stays with the website account", acc3.userId === null && Number((await db.select().from(wallet).where(eq(wallet.userId, webId)))[0].balance) === 12500);
+  check("link cleared, wallet stays with the website account", acc3.userId === null && Number((await db.select().from(wallet).where(eq(wallet.userId, webId)))[0].balance) === 12500 - 2250);
   await say("/menu");
   check("bot asks to connect again", /for Rogue Socials members/.test(lastText()), lastText());
-  check("no OTP orders were touched", (await db.select().from(otpOrder)).length === 0);
+  check("only the one OTP number was bought", (await db.select().from(otpOrder)).length === 1);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

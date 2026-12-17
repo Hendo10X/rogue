@@ -113,6 +113,19 @@ function cheapestInStock(levels: unknown): { priceUsd: number; stock: number } |
   return stock > 0 ? { priceUsd, stock } : null;
 }
 
+/** Every price level that has numbers, cheapest first: {"0.52": 20, "0.325": 65} → $0.325 × 65, $0.52 × 20. */
+function levelsInStock(levels: unknown): { priceUsd: number; stock: number }[] {
+  if (!levels || typeof levels !== "object") return [];
+  if ("cost" in levels || "count" in levels) {
+    const one = cheapestInStock(levels);
+    return one ? [one] : [];
+  }
+  return Object.entries(levels)
+    .map(([price, count]) => ({ priceUsd: Number(price), stock: Number(count) }))
+    .filter((l) => l.priceUsd > 0 && l.stock > 0)
+    .sort((a, b) => a.priceUsd - b.priceUsd);
+}
+
 /** Prices for one country (optionally one service): service code → levels. */
 async function prices(gid: string, service?: string): Promise<Record<string, unknown>> {
   const params: Record<string, string> = { country: gid, ...(service ? { service } : {}) };
@@ -162,12 +175,22 @@ export const grizzly: OtpProvider = {
     return s ? { provider: "grizzly", ...s } : null;
   },
 
+  async options(country, app): Promise<Quote[]> {
+    const cat = await catalog();
+    const gid = cat.countries.get(country);
+    const code = serviceCode(cat, app);
+    if (gid === undefined || !code) return [];
+    return levelsInStock((await prices(gid, code))[code]).map((l, i) => ({ provider: "grizzly" as const, ...l, ...(i > 0 ? { exact: true } : {}) }));
+  },
+
   async buy(country, app, quote) {
     const cat = await catalog();
     const gid = cat.countries.get(country);
     const code = serviceCode(cat, app);
     if (gid === undefined || !code) throw new OtpProviderError("NO_NUMBERS");
-    const text = await call("getNumber", { service: code, country: gid, maxPrice: String(quote.priceUsd) });
+    const price = String(quote.priceUsd);
+    // A dearer option is bought at exactly its price, or Grizzly could hand over a cheaper kind.
+    const text = await call("getNumber", { service: code, country: gid, maxPrice: price, ...(quote.exact ? { minPrice: price } : {}) });
     const m = text.match(/^ACCESS_NUMBER:([^:]+):(\d+)/);
     if (!m) {
       console.error("[OTP] unexpected Grizzly buy answer", text.slice(0, 200));

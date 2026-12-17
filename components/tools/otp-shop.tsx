@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { cn } from "@/lib/utils";
-import { formatAmount } from "@/lib/currency";
+import { useCurrency } from "@/components/currency-provider";
 import { plainError } from "@/lib/plain-error";
 import { appLabel } from "@/lib/otp/labels";
 import { countryLabel } from "@/lib/otp/catalog";
@@ -22,6 +22,7 @@ import { EmptyState, SectionLabel } from "@/components/page-header";
 
 type Country = { id: string; name: string };
 type App = { name: string; label?: string; priceNgn: number };
+type Option = { priceNgn: number; stock: number; successRate: number | null };
 type Order = {
   id: string;
   country: string;
@@ -43,13 +44,17 @@ const STATUS: Record<string, string> = { waiting: "Waiting for code…", receive
 /** Buy a one-time number for an app, wait for the SMS code, or cancel for a refund. */
 export function OtpShop() {
   const queryClient = useQueryClient();
+  const { format } = useCurrency();
   const [state, setState] = useState<State | null>(null);
   const [country, setCountry] = useState("");
   const [apps, setApps] = useState<App[] | null>(null);
   const [search, setSearch] = useState("");
   const [countryOpen, setCountryOpen] = useState(false);
   const [countrySearch, setCountrySearch] = useState("");
-  const [buying, setBuying] = useState<string | null>(null);
+  // The app being bought and its prices (null while they load).
+  const [picked, setPicked] = useState<App | null>(null);
+  const [options, setOptions] = useState<Option[] | null>(null);
+  const [buying, setBuying] = useState<number | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
   // Bumped after a failed purchase so the list reloads without the empty app.
   const [appsVersion, setAppsVersion] = useState(0);
@@ -75,7 +80,30 @@ export function OtpShop() {
 
   useEffect(() => {
     setSearch("");
+    setPicked(null);
   }, [country]);
+
+  // The different prices for the app picked, loaded fresh each time.
+  const [optionsVersion, setOptionsVersion] = useState(0);
+  useEffect(() => {
+    if (!picked) return;
+    let alive = true;
+    setOptions(null);
+    fetch(`/api/otp/options?country=${encodeURIComponent(country)}&app=${encodeURIComponent(picked.name)}`)
+      .then(async (r) => {
+        const data = await r.json();
+        if (!r.ok) throw new Error(data.error);
+        if (alive) setOptions(data.options ?? []);
+      })
+      .catch((e) => {
+        if (!alive) return;
+        setPicked(null);
+        toast.error(plainError(e, "We couldn't load the prices for this app. Please try again."));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [picked, country, optionsVersion]);
 
   // A new country shows the spinner; background refreshes don't.
   useEffect(() => {
@@ -131,22 +159,26 @@ export function OtpShop() {
     return (state?.countries ?? []).filter((c) => !q || c.name.toLowerCase().includes(q));
   }, [state, countrySearch]);
 
-  async function buy(app: App) {
-    setBuying(app.name);
+  async function buy(app: App, option: Option) {
+    setBuying(option.priceNgn);
     try {
       const res = await fetch("/api/otp/order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ country, app: app.name }),
+        body: JSON.stringify({ country, app: app.name, priceNgn: option.priceNgn }),
       });
       const data = await res.json();
       if (data.soldOut) {
         // Sold out in the last few seconds: it just drops off the list.
         setApps((list) => list?.filter((a) => a.name !== app.name) ?? list);
+        setPicked(null);
+        toast.error("This app just sold out for this country.");
         return;
       }
+      if (data.optionGone) setOptionsVersion((v) => v + 1);
       if (!res.ok) throw new Error(data.error);
       toast.success(`Your number is ${data.number}. Use it in ${app.label ?? app.name} — the code will show below.`);
+      setPicked(null);
       void queryClient.invalidateQueries({ queryKey: ["wallet-balance"] });
       await load();
     } catch (e) {
@@ -261,7 +293,10 @@ export function OtpShop() {
             </Field>
             <Field>
               <FieldLabel>App</FieldLabel>
-              <Input placeholder="Search apps, e.g. WhatsApp" value={search} onChange={(e) => setSearch(e.target.value)} disabled={!apps?.length} />
+              <Input placeholder="Search apps, e.g. WhatsApp" value={search} onChange={(e) => {
+                  setSearch(e.target.value);
+                  setPicked(null);
+                }} disabled={!apps?.length} />
             </Field>
           </div>
 
@@ -271,25 +306,72 @@ export function OtpShop() {
             </div>
           ) : apps && apps.length === 0 ? (
             <p className="text-sm text-muted-foreground">No numbers for this country right now. Try another one.</p>
+          ) : picked ? (
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-3">
+                <p className="text-sm font-medium">
+                  {picked.label ?? picked.name} · {countryName}
+                </p>
+                <Button size="sm" variant="ghost" disabled={buying !== null} onClick={() => setPicked(null)}>
+                  Change app
+                </Button>
+              </div>
+              {options === null ? (
+                <div className="flex justify-center py-6">
+                  <Spinner className="size-5" />
+                </div>
+              ) : options.length === 0 ? (
+                <p className="text-sm text-muted-foreground">No numbers for this app right now. Try another country.</p>
+              ) : (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    {options.length > 1
+                      ? "Pick an option to buy. If one doesn't get your code, cancel it for a refund and try another."
+                      : "Tap to buy. If no code arrives, cancel it for a refund."}
+                  </p>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+                    {options.map((o, i) => (
+                      <button
+                        key={o.priceNgn}
+                        type="button"
+                        disabled={buying !== null}
+                        onClick={() => buy(picked, o)}
+                        className="flex min-h-14 items-center justify-between gap-3 rounded-xl bg-white/[0.04] px-4 py-2.5 text-left text-sm transition-colors hover:bg-white/[0.08] disabled:opacity-60"
+                      >
+                        <span className="flex min-w-0 flex-col">
+                          <span className="font-medium">Option {i + 1}</span>
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {o.stock.toLocaleString()} available
+                            {o.successRate !== null && ` · ${Math.round(o.successRate)}% success`}
+                          </span>
+                        </span>
+                        <span className="shrink-0 font-semibold tabular-nums">
+                          {buying === o.priceNgn ? "Getting number…" : format(o.priceNgn)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
           ) : apps ? (
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {shown.map((a) => (
                 <button
                   key={a.name}
                   type="button"
-                  disabled={!!buying}
-                  onClick={() => buy(a)}
+                  onClick={() => setPicked(a)}
                   className="flex h-12 items-center justify-between gap-3 rounded-xl bg-white/[0.04] px-4 text-left text-sm transition-colors hover:bg-white/[0.08] disabled:opacity-60"
                 >
                   <span className="truncate font-medium">{a.label ?? a.name}</span>
                   <span className="shrink-0 tabular-nums text-muted-foreground">
-                    {buying === a.name ? "Getting number…" : `₦${formatAmount(a.priceNgn)}`}
+                    from {format(a.priceNgn)}
                   </span>
                 </button>
               ))}
             </div>
           ) : null}
-          {apps && apps.length > shown.length && !search && (
+          {apps && !picked && apps.length > shown.length && !search && (
             <p className="text-xs text-muted-foreground">Showing popular apps. Search to find any of the {apps.length} apps.</p>
           )}
         </section>
@@ -302,7 +384,7 @@ export function OtpShop() {
             <div key={o.id} className={cn("surface flex flex-col gap-3 rounded-2xl p-4", o.status === "cancelled" && "opacity-70")}>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-sm font-medium">
-                  {appLabel(o.app)} · {countryLabel(o.country)} · ₦{formatAmount(o.amount)}
+                  {appLabel(o.app)} · {countryLabel(o.country)} · {format(parseFloat(o.amount))}
                 </p>
                 <Badge variant={o.status === "received" ? "default" : "secondary"}>{STATUS[o.status] ?? o.status}</Badge>
               </div>

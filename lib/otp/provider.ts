@@ -114,6 +114,13 @@ export async function fetchAppLive(country: string, app: string): Promise<Quote 
   return best ?? null;
 }
 
+/** Every live price for one country + app across providers, cheapest first (ties: Grizzly first). */
+export async function fetchOptions(country: string, app: string): Promise<Quote[]> {
+  const { minSuccessRate } = await getProviderSettings();
+  const lists = await fromAll((p) => p.options(country, app, { minSuccessRate }), "price options");
+  return lists.flat().sort((a, b) => a.priceUsd - b.priceUsd || (a.provider === "grizzly" ? -1 : 1));
+}
+
 // ── Numbers ─────────────────────────────────────────────────────────────────
 
 /**
