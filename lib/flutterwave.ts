@@ -93,7 +93,7 @@ export async function creditFlutterwaveDeposit(
   console.log(`[Flutterwave] credited ${amountNgn} NGN for ${txRef} via ${opts.source}`);
   // Telegram bot customers hear about it in the chat (no-op for website users).
   void import("@/lib/telegram-bot/accounts").then(({ notifyBotUser }) =>
-    notifyBotUser(dep.userId, `✅ <b>₦${amountNgn.toLocaleString("en-NG")}</b> added to your wallet. Send /menu to shop.`),
+    notifyBotUser(dep.userId, "deposit.credited", { amount: `₦${amountNgn.toLocaleString("en-NG")}` }),
   );
 
   // One short admin line per completed top-up (the claim above makes this run once).

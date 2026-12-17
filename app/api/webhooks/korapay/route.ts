@@ -110,7 +110,7 @@ export async function POST(req: NextRequest) {
     console.log("[Korapay Webhook] Credited wallet", dep.walletId, "with", amountNgn, "NGN");
     // Tell Telegram bot customers it's in (no-op for website-only users).
     await import("@/lib/telegram-bot/accounts").then(({ notifyBotUser }) =>
-      notifyBotUser(dep.userId, `✅ <b>₦${Number(amountNgn).toLocaleString("en-NG")}</b> added to your wallet. Send /menu to shop.`),
+      notifyBotUser(dep.userId, "deposit.credited", { amount: `₦${Number(amountNgn).toLocaleString("en-NG")}` }),
     );
 
     await alertAdminOfDeposit({ userId: dep.userId, amountNgn, provider: "Korapay" });

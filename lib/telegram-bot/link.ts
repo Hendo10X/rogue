@@ -4,6 +4,8 @@ import { boostingOrder, deposit, order, otpOrder, proxyOrder, telegramAccount, t
 import { getOrCreateWallet } from "@/lib/wallet";
 import { isPlaceholderEmail } from "@/lib/email";
 import { esc, send } from "./api";
+import { languageOf, translator } from "./i18n";
+import { languageByCode } from "@/lib/i18n/languages";
 
 /**
  * Connecting a website account to the Telegram bot. The bot hands out a
@@ -49,8 +51,12 @@ export const prettyCode = (code: string) => `${code.slice(0, 4)}-${code.slice(4)
 
 export type LinkResult = { ok: true; telegramUsername: string | null } | { ok: false; error: string };
 
-/** Connects the Telegram account holding `code` to the logged-in website user. */
-export async function redeemLinkCode(rawCode: string, websiteUserId: string): Promise<LinkResult> {
+/**
+ * Connects the Telegram account holding `code` to the logged-in website user.
+ * `siteLanguage` is the language they use the website in; the bot takes it on
+ * unless they already picked one in the bot.
+ */
+export async function redeemLinkCode(rawCode: string, websiteUserId: string, siteLanguage?: string | null): Promise<LinkResult> {
   const code = normaliseCode(rawCode);
   if (code.length !== 8) return { ok: false, error: "That code doesn't look right. It's 8 letters and numbers, like ABCD-EFGH." };
 
@@ -66,6 +72,11 @@ export async function redeemLinkCode(rawCode: string, websiteUserId: string): Pr
 
   const clearCode = () =>
     db.update(telegramAccount).set({ linkCode: null, linkCodeExpiresAt: null, updatedAt: new Date() }).where(eq(telegramAccount.telegramId, acc.telegramId));
+
+  // The website's language (not English, which is everyone's default there) becomes the bot's, unless they chose one in the bot.
+  const fromSite = siteLanguage && siteLanguage !== "en" ? languageByCode(siteLanguage)?.code : undefined;
+  const language = acc.language ?? fromSite ?? null;
+  const speaker = { language, telegramLanguage: acc.telegramLanguage };
 
   if (acc.userId === websiteUserId) {
     await clearCode();
@@ -83,9 +94,9 @@ export async function redeemLinkCode(rawCode: string, websiteUserId: string): Pr
   if (!acc.userId) {
     await db
       .update(telegramAccount)
-      .set({ userId: websiteUserId, linkCode: null, linkCodeExpiresAt: null, pending: null, updatedAt: new Date() })
+      .set({ userId: websiteUserId, linkCode: null, linkCodeExpiresAt: null, pending: null, language, updatedAt: new Date() })
       .where(eq(telegramAccount.telegramId, acc.telegramId));
-    await tellConnected(acc.chatId, websiteUser.email);
+    await tellConnected(acc.chatId, websiteUser.email, speaker);
     return { ok: true, telegramUsername: acc.username };
   }
 
@@ -103,7 +114,7 @@ export async function redeemLinkCode(rawCode: string, websiteUserId: string): Pr
   const steps = [
     db
       .update(telegramAccount)
-      .set({ userId: websiteUserId, linkCode: null, linkCodeExpiresAt: null, pending: null, updatedAt: new Date() })
+      .set({ userId: websiteUserId, linkCode: null, linkCodeExpiresAt: null, pending: null, language, updatedAt: new Date() })
       .where(eq(telegramAccount.telegramId, acc.telegramId)),
     // Balance first added to the website wallet, then the bot wallet emptied.
     db
@@ -127,16 +138,15 @@ export async function redeemLinkCode(rawCode: string, websiteUserId: string): Pr
     });
   }
 
-  await tellConnected(acc.chatId, websiteUser.email);
+  await tellConnected(acc.chatId, websiteUser.email, speaker);
   return { ok: true, telegramUsername: acc.username };
 }
 
-function tellConnected(chatId: string, email: string) {
-  return send(
-    chatId,
-    `✅ Connected to your Rogue Socials account <b>${esc(maskEmail(email))}</b>.\n\nYou can now buy OTP numbers and proxies here with your wallet.`,
-    [[{ text: "🏠 Open the menu", callback_data: "m" }]],
-  );
+type Speaker = { language: string | null; telegramLanguage: string | null };
+
+async function tellConnected(chatId: string, email: string, speaker: Speaker) {
+  const t = await translator(languageOf(speaker));
+  return send(chatId, t("link.connected", { email: esc(maskEmail(email)) }), [[{ text: t("link.openMenu"), callback_data: "m" }]]);
 }
 
 /** The Telegram account connected to a website user, if any. */
@@ -158,9 +168,10 @@ export async function unlinkTelegram(websiteUserId: string): Promise<boolean> {
     .update(telegramAccount)
     .set({ userId: null, pending: null, linkCode: null, linkCodeExpiresAt: null, updatedAt: new Date() })
     .where(eq(telegramAccount.userId, websiteUserId))
-    .returning({ chatId: telegramAccount.chatId });
+    .returning({ chatId: telegramAccount.chatId, language: telegramAccount.language, telegramLanguage: telegramAccount.telegramLanguage });
   if (rows[0]) {
-    await send(rows[0].chatId, "Your Rogue Socials account was disconnected from this bot. Send /start to connect again.");
+    const t = await translator(languageOf(rows[0]));
+    await send(rows[0].chatId, t("link.disconnected"));
   }
   return rows.length > 0;
 }

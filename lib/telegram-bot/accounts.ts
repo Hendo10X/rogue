@@ -3,8 +3,10 @@ import { db } from "@/db/drizzle";
 import { telegramAccount, user } from "@/db/schema";
 import { isPlaceholderEmail } from "@/lib/email";
 import { send, shopBotConfigured } from "./api";
+import { languageOf, translator, type Vars } from "./i18n";
+import type { StringKey } from "./strings";
 
-export type TgUser = { id: number; first_name?: string; last_name?: string; username?: string };
+export type TgUser = { id: number; first_name?: string; last_name?: string; username?: string; language_code?: string };
 export type BotAccount = typeof telegramAccount.$inferSelect;
 /** A Telegram account connected to a Rogue Socials account. */
 export type MemberAccount = BotAccount & { userId: string };
@@ -46,18 +48,23 @@ export async function getOrCreateAccount(from: TgUser, chatId: number): Promise<
     .limit(1);
   if (row) {
     const existing: BotAccount = row.account;
-    if (existing.chatId !== String(chatId) || existing.username !== (from.username ?? null)) {
+    // Telegram leaves language_code out sometimes; keep the last one we saw.
+    const tgLanguage = from.language_code ?? existing.telegramLanguage ?? null;
+    let current: BotAccount = existing;
+    if (existing.chatId !== String(chatId) || existing.username !== (from.username ?? null) || existing.telegramLanguage !== tgLanguage) {
+      const changes = { chatId: String(chatId), username: from.username ?? null, telegramLanguage: tgLanguage };
       await db
         .update(telegramAccount)
-        .set({ chatId: String(chatId), username: from.username ?? null, updatedAt: new Date() })
+        .set({ ...changes, updatedAt: new Date() })
         .where(eq(telegramAccount.telegramId, telegramId));
+      current = { ...existing, ...changes };
     }
     const placeholder = row.email ? isPlaceholderEmail(row.email) : false;
-    return { account: placeholder ? { ...existing, userId: null } : existing, isNew: false };
+    return { account: placeholder ? { ...current, userId: null } : current, isNew: false };
   }
   const [account] = await db
     .insert(telegramAccount)
-    .values({ telegramId, userId: null, chatId: String(chatId), username: from.username ?? null })
+    .values({ telegramId, userId: null, chatId: String(chatId), username: from.username ?? null, telegramLanguage: from.language_code ?? null })
     .onConflictDoNothing()
     .returning();
   if (!account) {
@@ -95,16 +102,23 @@ export async function claimPurchase(telegramId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-/** Messages a customer through the bot, if they use it. Never throws. */
-export async function notifyBotUser(userId: string, text: string): Promise<void> {
+/** Saves the language a customer picked (null = follow their Telegram app). */
+export async function setLanguage(telegramId: string, language: string | null) {
+  await db.update(telegramAccount).set({ language, updatedAt: new Date() }).where(eq(telegramAccount.telegramId, telegramId));
+}
+
+/** Messages a customer through the bot, in their language, if they use it. Never throws. */
+export async function notifyBotUser(userId: string, key: StringKey, vars?: Vars): Promise<void> {
   if (!shopBotConfigured()) return;
   try {
     const [acc] = await db
-      .select({ chatId: telegramAccount.chatId })
+      .select({ chatId: telegramAccount.chatId, language: telegramAccount.language, telegramLanguage: telegramAccount.telegramLanguage })
       .from(telegramAccount)
       .where(eq(telegramAccount.userId, userId))
       .limit(1);
-    if (acc) await send(acc.chatId, text);
+    if (!acc) return;
+    const t = await translator(languageOf(acc));
+    await send(acc.chatId, t(key, vars));
   } catch (err) {
     console.error("[ShopBot] notify failed", err);
   }

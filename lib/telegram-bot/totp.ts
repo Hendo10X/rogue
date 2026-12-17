@@ -1,7 +1,7 @@
 import { extractSecret, secondsLeft, totp } from "@/lib/totp";
 import { esc } from "./api";
 import { setPending } from "./accounts";
-import { fits, MENU_ROW, type Ctx, type Out } from "./ui";
+import { fits, menuRow, type Ctx, type Out } from "./ui";
 
 /**
  * 2FA codes, like Tools → 2FA codes on the website: send the 2FA secret from a
@@ -11,16 +11,15 @@ import { fits, MENU_ROW, type Ctx, type Out } from "./ui";
 
 export async function askTotp(ctx: Ctx) {
   await setPending(ctx.account.telegramId, { kind: "totp" });
-  return ctx.out(
-    "🔐 <b>2FA code</b>\n\nSend the 2FA secret key (the long code of letters and numbers in your log, e.g. <code>JBSWY3DPEHPK3PXP</code>) or an <code>otpauth://</code> link.",
-    [MENU_ROW],
-  );
+  const { t } = ctx.out;
+  return ctx.out(t("totp.ask"), [menuRow(t)]);
 }
 
 export async function gotTotpSecret(ctx: Ctx, text: string) {
   const secret = extractSecret(text);
   if (!secret) {
-    return ctx.out("That doesn't look like a 2FA secret. It's usually 16–32 letters A–Z and numbers 2–7. Try again, or tap Menu.", [MENU_ROW]);
+    const { t } = ctx.out;
+    return ctx.out(t("totp.bad"), [menuRow(t)]);
   }
   await setPending(ctx.account.telegramId, null);
   return showTotpCode(ctx.out, secret);
@@ -28,6 +27,7 @@ export async function gotTotpSecret(ctx: Ctx, text: string) {
 
 /** The current code (and the next one when it's about to change). */
 export async function showTotpCode(out: Out, secret: string) {
+  const { t } = out;
   const left = secondsLeft();
   const code = await totp(secret);
   const next = left <= 8 ? await totp(secret, Date.now() + 30_000) : null;
@@ -35,16 +35,16 @@ export async function showTotpCode(out: Out, secret: string) {
   const refresh = `tf:${secret}`;
   return out(
     [
-      `🔐 Your code: <code>${esc(spaced(code))}</code>`,
-      `⏱ Valid for ${left} more second${left === 1 ? "" : "s"}${next ? ` · next: <code>${esc(spaced(next))}</code>` : ""}`,
+      t("totp.code", { code: esc(spaced(code)) }),
+      next ? t("totp.leftNext", { seconds: left, next: esc(spaced(next)) }) : t("totp.left", { seconds: left }),
       "",
-      "Tap the code to copy it. Codes change every 30 seconds.",
+      t("totp.tip"),
     ].join("\n"),
     [
       // The secret rides in the button so "New code" works without saving it anywhere.
-      ...(fits(refresh) ? [[{ text: "🔄 New code", callback_data: refresh, style: "primary" as const }]] : []),
-      [{ text: "🔐 Another key", callback_data: "tk" }],
-      MENU_ROW,
+      ...(fits(refresh) ? [[{ text: t("totp.new"), callback_data: refresh, style: "primary" as const }]] : []),
+      [{ text: t("totp.another"), callback_data: "tk" }],
+      menuRow(t),
     ],
   );
 }

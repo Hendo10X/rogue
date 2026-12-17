@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { auth } from "@/utils/auth";
 import { isUserSuspended, SUSPENDED_MESSAGE } from "@/lib/suspension";
 import { linkedTelegram, redeemLinkCode, unlinkTelegram } from "@/lib/telegram-bot/link";
+import { langFromGoogCookie } from "@/lib/i18n/languages";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,9 @@ export async function POST(req: NextRequest) {
   if (!id) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (await isUserSuspended(id)) return NextResponse.json({ error: SUSPENDED_MESSAGE }, { status: 403 });
   const body = (await req.json().catch(() => null)) as { code?: unknown } | null;
-  const result = await redeemLinkCode(typeof body?.code === "string" ? body.code : "", id);
+  // The language they use the site in (Google Translate's cookie) carries over to the bot.
+  const siteLanguage = langFromGoogCookie(req.cookies.get("googtrans")?.value);
+  const result = await redeemLinkCode(typeof body?.code === "string" ? body.code : "", id, siteLanguage);
   if (!result.ok) return NextResponse.json({ error: result.error }, { status: 400 });
   return NextResponse.json({ linked: true, username: result.telegramUsername });
 }

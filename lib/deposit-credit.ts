@@ -37,7 +37,7 @@ export async function creditConfirmedDeposit(
   console.log(`[${args.provider}] credited ${amountNgn} NGN for deposit ${dep.id}`);
   void import("@/lib/telegram-bot/accounts")
     .then(({ notifyBotUser }) =>
-      notifyBotUser(dep.userId, `✅ <b>₦${amountNgn.toLocaleString("en-NG")}</b> added to your wallet. Send /menu to shop.`),
+      notifyBotUser(dep.userId, "deposit.credited", { amount: `₦${amountNgn.toLocaleString("en-NG")}` }),
     )
     .catch(() => {});
   await alertAdminOfDeposit({ userId: dep.userId, amountNgn, provider: args.provider });
