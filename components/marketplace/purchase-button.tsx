@@ -20,6 +20,7 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Loading03Icon } from "@hugeicons/core-free-icons";
 import { toast } from "sonner";
 import { useCurrency } from "@/components/currency-provider";
+import { getCurrencyMeta } from "@/lib/currency";
 import { useBulkPricing } from "@/components/marketplace/bulk-price";
 
 interface PurchaseButtonProps {
@@ -43,7 +44,12 @@ export function PurchaseButton({
   bulkPrice,
 }: PurchaseButtonProps) {
   const router = useRouter();
-  const { format, currency: shownIn } = useCurrency();
+  const { format, convert, currency: shownIn } = useCurrency();
+  // Price per piece with enough decimals that quantity × price matches the total ($0.1733, not $0.17).
+  const formatEach = (ngn: number) => {
+    const { symbol, locale } = getCurrencyMeta(shownIn);
+    return shownIn === "NGN" ? format(ngn) : `${symbol}${convert(ngn).toLocaleString(locale, { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`;
+  };
   const [open, setOpen] = useState(false);
   const [quantity, setQuantity] = useState(1);
   // What's typed in the box, so it can be cleared to type e.g. 500.
@@ -129,12 +135,13 @@ export function PurchaseButton({
             <div className="grid grid-cols-2 gap-3">
               <div className="rounded-xl bg-white/[0.03] px-4 py-3">
                 <p className="eyebrow text-muted-foreground">Estimated total</p>
-                <p className="mt-2 text-base font-semibold tabular-nums">
+                {/* Not translated: Google's copy of the text would stop following the quantity. */}
+                <p translate="no" className="notranslate mt-2 text-base font-semibold tabular-nums">
                   {format(total)}
                 </p>
                 {quantity > 1 && (
-                  <p className="mt-1 text-xs text-muted-foreground tabular-nums">
-                    {quantity.toLocaleString()} × {format(isBulk ? bulkPrice! : unit)}
+                  <p translate="no" className="notranslate mt-1 text-xs text-muted-foreground tabular-nums">
+                    {quantity.toLocaleString()} × {formatEach(isBulk ? bulkPrice! : unit)}
                   </p>
                 )}
                 {shownIn !== "NGN" && (
@@ -147,10 +154,11 @@ export function PurchaseButton({
               <div className="rounded-xl bg-white/[0.03] px-4 py-3">
                 <p className="eyebrow text-muted-foreground">Your balance</p>
                 <p
+                  translate="no"
                   className={
                     balance < total
-                      ? "mt-2 text-base font-semibold text-destructive tabular-nums"
-                      : "mt-2 text-base font-semibold tabular-nums"
+                      ? "notranslate mt-2 text-base font-semibold text-destructive tabular-nums"
+                      : "notranslate mt-2 text-base font-semibold tabular-nums"
                   }
                 >
                   {format(balance)}

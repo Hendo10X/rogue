@@ -15,7 +15,7 @@ globalThis.fetch = (async (input: string | URL) => {
 }) as typeof fetch;
 
 async function main() {
-  const { getForeignUSDtoNGNRate, foreignRateMarkup, foreignToNgn, ngnToForeign, fundingCurrency } = await import("@/lib/currency");
+  const { getForeignUSDtoNGNRate, foreignRateMarkup, foreignToNgn, ngnToForeign, fundingCurrency, defaultCurrency } = await import("@/lib/currency");
   const { suggestedLanguage } = await import("@/lib/i18n/geo");
   const rates = { USD: 1, NGN: 1450, EUR: 0.9, RUB: 90, VND: 25000 };
 
@@ -43,6 +43,11 @@ async function main() {
   check("Nigerian IP who picked Russian: RUB", fundingCurrency("NGN", "ru") === "RUB");
   check("picked Vietnamese: VND", fundingCurrency("NGN", "vi") === "VND");
   check("picked a language without its own currency: USD", fundingCurrency("NGN", "sw") === "USD");
+  check("prices: Russian on a Nigerian IP shows RUB", defaultCurrency("NGN", "ru") === "RUB");
+  check("prices: English follows the country", defaultCurrency("NGN", "en") === "NGN" && defaultCurrency("GBP", "en") === "GBP");
+  check("prices: Yoruba stays Naira", defaultCurrency("NGN", "yo") === "NGN");
+  check("prices: Portuguese in Portugal stays EUR, else BRL", defaultCurrency("EUR", "pt") === "EUR" && defaultCurrency("NGN", "pt") === "BRL");
+  check("prices: Arabic on a Nigerian IP shows USD", defaultCurrency("NGN", "ar") === "USD");
   check("IP currency wins over language", fundingCurrency("GBP", "fr") === "GBP");
 
   console.log("\n4. Language offered by country");

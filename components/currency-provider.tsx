@@ -78,5 +78,9 @@ export function useCurrency(): CurrencyContextValue {
 export function Price({ ngn }: { ngn: number | string }) {
   const { format } = useCurrency();
   const n = typeof ngn === "string" ? parseFloat(ngn) : ngn;
-  return <>{format(Number.isFinite(n) ? n : 0)}</>;
+  return (
+    <span translate="no" className="notranslate">
+      {format(Number.isFinite(n) ? n : 0)}
+    </span>
+  );
 }

@@ -197,7 +197,7 @@ export function ServiceOrderModal({
             <div className="rounded-xl bg-white/[0.03] px-4 py-3">
               <p className="eyebrow text-muted-foreground">Total</p>
               <p className="mt-2 text-lg font-semibold tracking-[-0.02em] tabular-nums">
-                {format(total)}
+                <span translate="no" className="notranslate">{format(total)}</span>
               </p>
             </div>
             <div className="rounded-xl bg-white/[0.03] px-4 py-3">
@@ -231,7 +231,9 @@ export function ServiceOrderModal({
                 Placing order…
               </>
             ) : (
-              `Order · ${format(total)}`
+              <>
+                Order ·&nbsp;<span translate="no" className="notranslate">{format(total)}</span>
+              </>
             )}
           </Button>
         </div>

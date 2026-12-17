@@ -13,6 +13,7 @@ import {
 import { HugeiconsIcon } from "@hugeicons/react";
 import { PackageIcon, Rocket01Icon, Search01Icon } from "@hugeicons/core-free-icons";
 
+import { Price, useCurrency } from "@/components/currency-provider";
 import { cn } from "@/lib/utils";
 
 const EASE = [0.22, 1, 0.36, 1] as const;
@@ -175,7 +176,7 @@ export function StorefrontDemo({ className }: { className?: string }) {
             </div>
             <div className="relative shrink-0 text-right">
               <p className="text-[0.8125rem] font-semibold tabular-nums">
-                ₦<RollingNumber value={row.price} animated={!reduced} />
+                <RollingPrice ngn={row.price} animated={!reduced} />
               </p>
               <p className="text-[0.6875rem] text-muted-foreground">{row.unit}</p>
             </div>
@@ -183,6 +184,17 @@ export function StorefrontDemo({ className }: { className?: string }) {
         ))}
       </div>
     </div>
+  );
+}
+
+/** RollingNumber for a ₦ price, in the visitor's currency. */
+function RollingPrice({ ngn, animated }: { ngn: number; animated: boolean }) {
+  const { currency, format } = useCurrency();
+  if (currency !== "NGN") return <Price ngn={ngn} key={format(ngn)} />;
+  return (
+    <>
+      ₦<RollingNumber value={ngn} animated={animated} />
+    </>
   );
 }
 

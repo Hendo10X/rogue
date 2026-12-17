@@ -45,6 +45,8 @@ export function useSiteLanguage(): string {
 export function chooseLanguage(code: string) {
   rememberLanguageChoice();
   const expire = "expires=Thu, 01 Jan 1970 00:00:00 GMT";
+  // Prices follow the new language (lib/detect-currency.ts) until a currency is picked again.
+  document.cookie = `rogue_currency=; path=/; ${expire}`;
   for (const d of cookieDomains()) {
     const domain = d ? `; domain=${d}` : "";
     document.cookie = `googtrans=; path=/; ${expire}${domain}`;

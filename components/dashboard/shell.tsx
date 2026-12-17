@@ -402,11 +402,8 @@ function BalanceCard({ walletBalance }: { walletBalance: ShellProps["walletBalan
   const balance = useBalance(walletBalance);
   return (
     <div className="relative overflow-hidden rounded-2xl bg-[linear-gradient(150deg,rgb(255_90_31/0.16),rgb(255_211_26/0.05)_60%,transparent)] p-4 shadow-[inset_0_0_0_1px_rgb(255_140_60/0.12)]">
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-muted-foreground">Balance</span>
-        <CurrencySwitcher className="h-6 px-2 text-xs" />
-      </div>
-      <p className="mt-1.5 text-xl leading-tight font-semibold tracking-[-0.03em] tabular-nums">
+      <span className="text-xs text-muted-foreground">Balance</span>
+      <p translate="no" className="notranslate mt-1.5 text-xl leading-tight font-semibold tracking-[-0.03em] tabular-nums">
         <FitText minScale={0.55}>{balance}</FitText>
       </p>
       <Button asChild size="sm" className="mt-3 w-full">
@@ -432,7 +429,10 @@ function Sidebar({ user, walletBalance, isAdmin }: ShellProps) {
         <NavList layoutKey="rail" isAdmin={isAdmin} />
       </div>
       <div className="flex shrink-0 flex-col gap-2">
-        <LanguagePicker className="self-start text-muted-foreground" />
+        <div className="flex items-center gap-1 text-muted-foreground">
+          <LanguagePicker />
+          <CurrencySwitcher />
+        </div>
         <BalanceCard walletBalance={walletBalance} />
         <UserMenu user={user} variant="row" isAdmin={isAdmin} />
       </div>
@@ -469,11 +469,13 @@ function Topbar({ user, walletBalance, isAdmin }: ShellProps) {
         <LogoLink href="/dashboard" />
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5">
         <LanguagePicker compact className="size-8 px-0" />
+        <CurrencySwitcher className="h-8 px-1.5 max-[400px]:[&>span:first-child]:hidden" />
         <Link
           href="/wallet/deposit"
-          className="rounded-full bg-white/[0.05] px-3 py-1.5 text-xs font-medium tabular-nums transition-colors hover:bg-white/[0.09]"
+          translate="no"
+          className="notranslate rounded-full bg-white/[0.05] px-3 py-1.5 text-xs font-medium tabular-nums transition-colors hover:bg-white/[0.09]"
           title="Wallet balance"
         >
           {balance}
