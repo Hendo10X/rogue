@@ -800,7 +800,7 @@ export const telegramAccount = pgTable(
 
 /**
  * Machine translations of the Telegram bot's text, one row per language and
- * English string (`hash` = sha256 of the English). Filled by Claude the first
+ * English string (`hash` = sha256 of the English). Filled by AI the first
  * time a language is used, or from Admin → Telegram bot. See lib/telegram-bot/i18n.ts.
  */
 export const botTranslation = pgTable(

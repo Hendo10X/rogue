@@ -4,6 +4,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/drizzle";
 import { botTranslation } from "@/db/schema";
 import { LANGUAGES, languageByCode } from "@/lib/i18n/languages";
+import { askGroqJson, groqEnabled, GroqLimitError } from "@/lib/groq";
 import { tg } from "./api";
 import { getBotTexts } from "./settings";
 import { EN, type StringKey } from "./strings";
@@ -13,7 +14,7 @@ import { EN, type StringKey } from "./strings";
  *
  * The site translates itself in the browser with Google Translate; a bot can't
  * do that, so the bot's English (lib/telegram-bot/strings.ts) is translated by
- * Claude, once per language, and saved in `bot_translation`. Each screen then
+ * AI (lib/groq.ts), once per language, and saved in `bot_translation`. Each screen then
  * just looks its text up. A language is translated the first time someone uses
  * it (in the background, so they see English for that one moment), when they
  * pick it in 🌍 Language (they wait a few seconds), or for every language at
@@ -22,15 +23,16 @@ import { EN, type StringKey } from "./strings";
  *
  * Text written elsewhere (admin messages, announcements, errors from checkout)
  * goes through `t.free()`, translated on first sight and saved the same way.
- * Without ANTHROPIC_API_KEY, or if Claude fails, the bot simply stays English.
+ * Without GROQ_API_KEY, or if Groq fails, the bot simply stays English.
  *
  * Language: the one picked in the bot (or on the website when connecting),
  * else the language of their Telegram app, else English.
  */
 
-const MODEL = "claude-haiku-5-5";
-const CHUNK = 40;
-const PARALLEL = 4;
+// Small batches, so one fits Groq's per-minute limit on the free plan.
+const CHUNK_CHARS = 1500;
+const MAX_TOKENS = 4000;
+const PARALLEL = 2;
 const COOLDOWN_MS = 10 * 60_000;
 const CACHE_MS = 5 * 60_000;
 
@@ -45,7 +47,7 @@ export type T = ((key: StringKey, vars?: Vars) => string) & {
 };
 
 export function translationEnabled(): boolean {
-  return !!process.env.ANTHROPIC_API_KEY?.trim();
+  return groqEnabled();
 }
 
 export const hashOf = (s: string) => createHash("sha256").update(s).digest("hex").slice(0, 32);
@@ -131,7 +133,7 @@ async function save(lang: string, pairs: { source: string; text: string }[]) {
   }
 }
 
-// ── Claude ──────────────────────────────────────────────────────────────────
+// ── Asking the AI ──────────────────────────────────────────────────────────────────
 
 /**
  * What must survive translation untouched: {placeholders}, HTML tags, what's
@@ -163,30 +165,11 @@ function systemPrompt(lang: string): string {
 }
 
 /** Translates strings in one call. Each result is null when it's missing or broke the rules above. */
-export async function askClaude(lang: string, strings: string[], timeoutMs: number): Promise<(string | null)[]> {
+export async function askAi(lang: string, strings: string[], timeoutMs: number): Promise<(string | null)[]> {
   const none = strings.map(() => null);
   if (!strings.length || !translationEnabled()) return none;
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY!.trim(),
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: 8000,
-      system: systemPrompt(lang),
-      messages: [{ role: "user", content: JSON.stringify(strings) }],
-    }),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) throw new Error(`Anthropic ${res.status}`);
-  const data = (await res.json()) as { content?: Array<{ type: string; text?: string }> };
-  const text = data.content?.find((c) => c.type === "text")?.text ?? "";
-  const match = text.match(/\{[\s\S]*\}/);
-  if (!match) return none;
-  const list = (JSON.parse(match[0]) as { t?: unknown }).t;
+  const answer = await askGroqJson({ system: systemPrompt(lang), user: JSON.stringify(strings), maxTokens: MAX_TOKENS, timeoutMs });
+  const list = (answer as { t?: unknown } | null)?.t;
   if (!Array.isArray(list) || list.length !== strings.length) return none;
   return strings.map((src, i) => {
     const out = list[i];
@@ -197,7 +180,26 @@ export async function askClaude(lang: string, strings: string[], timeoutMs: numb
 // ── Translating a whole language ────────────────────────────────────────────
 
 const inflight = new Map<string, Promise<{ missing: number }>>();
-const failedAt = new Map<string, number>();
+/** Languages to leave alone until a time, after a failure or Groq's rate limit. */
+const pausedUntil = new Map<string, number>();
+const isPaused = (lang: string) => (pausedUntil.get(lang) ?? 0) > Date.now();
+const pause = (lang: string, err?: unknown) =>
+  pausedUntil.set(lang, Date.now() + (err instanceof GroqLimitError ? Math.min(err.retryMs, COOLDOWN_MS) : COOLDOWN_MS));
+
+/** Strings grouped into batches of about CHUNK_CHARS. */
+function batches(strings: string[]): string[][] {
+  const out: string[][] = [];
+  let size = Infinity;
+  for (const s of strings) {
+    if (size + s.length > CHUNK_CHARS) {
+      out.push([]);
+      size = 0;
+    }
+    out.at(-1)!.push(s);
+    size += s.length;
+  }
+  return out;
+}
 const background = new Set<Promise<unknown>>();
 
 /** Everything a language needs: the bot's own text and the admin-written messages. */
@@ -206,7 +208,11 @@ async function allSources(): Promise<string[]> {
   return [...new Set([...Object.values(EN), ...(texts ? [texts.welcome, texts.join, texts.help] : [])])];
 }
 
-/** Translates whatever a language is still missing. Safe to call again; returns how many strings are left. */
+/**
+ * Translates whatever a language is still missing, for at most timeoutMs, and
+ * waits out Groq's rate limit when that fits. Each batch is saved as it
+ * arrives, so calling again carries on. Returns how many strings are left.
+ */
 export function translateLanguage(lang: string, timeoutMs = 45_000): Promise<{ missing: number }> {
   const code = languageByCode(lang)?.code;
   if (!code || code === "en") return Promise.resolve({ missing: 0 });
@@ -216,26 +222,37 @@ export function translateLanguage(lang: string, timeoutMs = 45_000): Promise<{ m
     const have = await savedFor(code, true);
     const todo = (await allSources()).filter((s) => !have.has(hashOf(s)));
     if (!todo.length || !translationEnabled()) return { missing: todo.length };
-    const chunks: string[][] = [];
-    for (let i = 0; i < todo.length; i += CHUNK) chunks.push(todo.slice(i, i + CHUNK));
+    const deadline = Date.now() + timeoutMs;
+    const queue = batches(todo);
     let saved = 0;
-    for (let i = 0; i < chunks.length; i += PARALLEL) {
-      await Promise.all(
-        chunks.slice(i, i + PARALLEL).map(async (chunk) => {
-          const out = await askClaude(code, chunk, timeoutMs).catch((err) => {
+    let stopped: unknown;
+    const worker = async () => {
+      for (let batch = queue.shift(); batch && !stopped; batch = queue.shift()) {
+        while (!stopped) {
+          try {
+            const out = await askAi(code, batch, Math.max(1_000, deadline - Date.now()));
+            const pairs = batch.flatMap((source, j) => (out[j] ? [{ source, text: out[j]! }] : []));
+            await save(code, pairs);
+            saved += pairs.length;
+            break;
+          } catch (err) {
+            if (err instanceof GroqLimitError && Date.now() + err.retryMs + 3_000 < deadline) {
+              await new Promise((r) => setTimeout(r, err.retryMs + 250));
+              continue;
+            }
             console.error(`[ShopBot] translating into ${code} failed`, err);
-            return chunk.map(() => null);
-          });
-          const pairs = chunk.flatMap((source, j) => (out[j] ? [{ source, text: out[j]! }] : []));
-          await save(code, pairs);
-          saved += pairs.length;
-        }),
-      );
-    }
+            // The limit, a timeout or a bad key stops the rest too; one unreadable answer doesn't.
+            if (err instanceof SyntaxError || /Groq 400/.test(String(err))) break;
+            stopped = err;
+          }
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: PARALLEL }, worker));
     const missing = todo.length - saved;
-    if (missing) failedAt.set(code, Date.now());
+    if (missing) pause(code, stopped);
     else {
-      failedAt.delete(code);
+      pausedUntil.delete(code);
       await setCommandsFor(code).catch(() => undefined);
     }
     return { missing };
@@ -246,9 +263,7 @@ export function translateLanguage(lang: string, timeoutMs = 45_000): Promise<{ m
 
 /** Starts translating a language after the reply has gone out (never makes a customer wait). */
 export function translateLater(lang: string): void {
-  if (lang === "en" || !translationEnabled() || inflight.has(lang)) return;
-  const failed = failedAt.get(lang);
-  if (failed && Date.now() - failed < COOLDOWN_MS) return;
+  if (lang === "en" || !translationEnabled() || inflight.has(lang) || isPaused(lang)) return;
   const run = () => translateLanguage(lang).catch((err) => console.error("[ShopBot] background translation failed", err));
   try {
     after(run);
@@ -289,15 +304,14 @@ export async function translator(lang: string): Promise<T> {
     if (code === "en") return texts;
     const lookup = (s: string) => (s.trim() ? map.get(hashOf(s)) : s);
     const todo = [...new Set(texts.filter((s) => lookup(s) === undefined))];
-    const failed = failedAt.get(code);
-    if (todo.length && translationEnabled() && !(failed && Date.now() - failed < COOLDOWN_MS)) {
+    if (todo.length && translationEnabled() && !isPaused(code)) {
       try {
-        const out = await askClaude(code, todo, 12_000);
+        const out = await askAi(code, todo, 12_000);
         const pairs = todo.flatMap((source, i) => (out[i] ? [{ source, text: out[i]! }] : []));
         for (const p of pairs) map.set(hashOf(p.source), p.text);
         await save(code, pairs);
       } catch (err) {
-        failedAt.set(code, Date.now());
+        pause(code, err);
         console.error(`[ShopBot] translating into ${code} failed`, err);
       }
     }

@@ -1,5 +1,5 @@
 // Run with `npm run test:money`. The Telegram bot in the website's languages, against a real
-// Postgres (PGlite). Claude is mocked: it "translates" by putting [code] in front of each
+// Postgres (PGlite). Groq is mocked: it "translates" by putting [code] in front of each
 // string, so the tests can see which language a customer got.
 import { eq } from "drizzle-orm";
 import { db } from "@/db/drizzle";
@@ -15,11 +15,12 @@ function check(name: string, cond: boolean, detail?: unknown) {
 }
 
 const sent: { method: string; chatId?: number | string; text?: string; keyboard?: unknown; body: Record<string, unknown> }[] = [];
-const claudeCalls: string[] = [];
-let claudeMode: "ok" | "down" | "breaks-placeholders" = "ok";
+const aiCalls: string[] = [];
+let limitOnce: string | null = null;
+let aiMode: "ok" | "down" | "breaks-placeholders" = "ok";
 
 process.env.TELEGRAM_SHOP_BOT_TOKEN = "test-token";
-delete process.env.ANTHROPIC_API_KEY;
+delete process.env.GROQ_API_KEY;
 
 const codeOfName = (name: string) => LANGUAGES.find((l) => l.name === name)?.code ?? "??";
 
@@ -31,14 +32,19 @@ globalThis.fetch = (async (input: string | URL, init?: RequestInit) => {
     sent.push({ method, chatId: body.chat_id, text: body.text, keyboard: body.reply_markup?.inline_keyboard, body });
     return new Response(JSON.stringify({ ok: true, result: { message_id: 1, username: "roguetestbot" } }));
   }
-  if (url.includes("api.anthropic.com")) {
+  if (url.includes("api.groq.com")) {
     const req = JSON.parse(String(init?.body ?? "{}"));
-    const lang = codeOfName(String(req.system).match(/into (.+?) \(/)?.[1] ?? "");
-    claudeCalls.push(lang);
-    if (claudeMode === "down") return new Response("overloaded", { status: 529 });
-    const strings = JSON.parse(req.messages[0].content) as string[];
-    const t = strings.map((s) => (claudeMode === "breaks-placeholders" ? `[${lang}] ${s.replace(/\{\w+\}/g, "")}` : `[${lang}] ${s}`));
-    return new Response(JSON.stringify({ content: [{ type: "text", text: JSON.stringify({ t }) }] }));
+    const lang = codeOfName(String(req.messages[0].content).match(/into (.+?) \(/)?.[1] ?? "");
+    aiCalls.push(lang);
+    if (limitOnce) {
+      const after = limitOnce;
+      limitOnce = null;
+      return new Response("rate limit", { status: 429, headers: { "retry-after": after } });
+    }
+    if (aiMode === "down") return new Response("overloaded", { status: 529 });
+    const strings = JSON.parse(req.messages[1].content) as string[];
+    const t = strings.map((s) => (aiMode === "breaks-placeholders" ? `[${lang}] ${s.replace(/\{\w+\}/g, "")}` : `[${lang}] ${s}`));
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ t }) } }] }));
   }
   if (url.includes("exchangerate")) return new Response(JSON.stringify({ rates: { NGN: 1500 } }));
   return new Response("not mocked", { status: 500 });
@@ -83,20 +89,20 @@ async function main() {
   const unmapped = LANGUAGES.filter((l) => i18n.fromTelegramCode(l.code) !== l.code).map((l) => l.code);
   check(`all ${LANGUAGES.length} site languages are bot languages`, unmapped.length === 0, unmapped);
 
-  console.log("\n2. Without ANTHROPIC_API_KEY the bot stays English");
+  console.log("\n2. Without GROQ_API_KEY the bot stays English");
   const ivan: From = { id: 7001, first_name: "Ivan", username: "ivan", language_code: "ru" };
   await say("/start", ivan);
   await i18n.settleTranslations();
   check("Telegram's language is saved", (await accountOf(7001))?.telegramLanguage === "ru");
   check("join screen in English", /for Rogue Socials members/.test(lastTo(7001)), lastTo(7001));
-  check("Claude never called", claudeCalls.length === 0);
+  check("Groq never called", aiCalls.length === 0);
 
   console.log("\n3. With a key: a Telegram app in French gets the bot in French");
-  process.env.ANTHROPIC_API_KEY = "sk-test";
+  process.env.GROQ_API_KEY = "gsk-test";
   const marie: From = { id: 7002, first_name: "Marie", username: "marie", language_code: "fr" };
   await say("/start", marie);
   await i18n.settleTranslations();
-  check("French translated in the background", claudeCalls.includes("fr") && (await i18n.languageReady("fr")), claudeCalls);
+  check("French translated in the background", aiCalls.includes("fr") && (await i18n.languageReady("fr")), aiCalls);
   await say("/start", marie);
   check("join screen now in French", lastTo(7002).startsWith("[fr] ") && /Rogue Socials/.test(lastTo(7002)), lastTo(7002));
   check("join buttons in French, with 🌍 Language", lastKbTo(7002).includes("[fr] 🌍") && lastKbTo(7002).includes("lg:0"), lastKbTo(7002));
@@ -104,9 +110,9 @@ async function main() {
   check("Telegram's / menu set in French", !!frMenu && JSON.stringify(frMenu.body.commands).includes("[fr] "), frMenu?.body);
   const frRows = await db.select().from(botTranslation).where(eq(botTranslation.lang, "fr"));
   check("translations saved for next time", frRows.length >= Object.keys((await import("@/lib/telegram-bot/strings")).EN).length - 5, frRows.length);
-  const callsBefore = claudeCalls.length;
+  const callsBefore = aiCalls.length;
   await say("/start", marie);
-  check("saved translations reused (no new Claude call)", claudeCalls.length === callsBefore, claudeCalls.slice(callsBefore));
+  check("saved translations reused (no new Groq call)", aiCalls.length === callsBefore, aiCalls.slice(callsBefore));
 
   console.log("\n4. Connecting carries the website's language over");
   const r = await connect(marie, "web-marie", "es");
@@ -158,16 +164,23 @@ async function main() {
   check("a translation that drops a {placeholder} is refused", !i18n.sameShape("Hi {name}, top up", "Salut, rechargez"));
   check("a translation that changes <code> is refused", !i18n.sameShape("Your code <code>123</code>", "Ton code <code>456</code>"));
   check("a good translation passes", i18n.sameShape("Hi {name}, <b>{balance}</b>", "Salut {name}, <b>{balance}</b>"));
-  claudeMode = "breaks-placeholders";
+  aiMode = "breaks-placeholders";
   const bad = await i18n.translateLanguage("de");
   const de = await i18n.translator("de");
   check("broken strings not saved", bad.missing > 0, bad);
   check("so those show in English", de("deposit.credited", { amount: "₦1" }).includes("₦1") && !de("deposit.credited", { amount: "₦1" }).startsWith("[de]"), de("deposit.credited", { amount: "₦1" }));
-  claudeMode = "down";
+  aiMode = "ok";
+  limitOnce = "1";
+  check("a short rate limit is waited out", (await i18n.translateLanguage("pt")).missing === 0);
+  limitOnce = "3600";
+  const cut = await i18n.translateLanguage("tr");
+  check("a long one stops instead of hanging", cut.missing > 0, cut);
+  check("the next try carries on and finishes", (await i18n.translateLanguage("tr")).missing === 0);
+  aiMode = "down";
   const ana: From = { id: 7004, first_name: "Ana", username: "ana", language_code: "it" };
   await say("/start", ana);
   await i18n.settleTranslations();
-  check("Claude down: the bot still answers, in English", /for Rogue Socials members/.test(lastTo(7004)), lastTo(7004));
+  check("Groq down: the bot still answers, in English", /for Rogue Socials members/.test(lastTo(7004)), lastTo(7004));
   const status = await i18n.translationStatus();
   check("admin status counts finished languages", status.enabled && status.languages.find((l) => l.code === "fr")?.done === status.total && (status.languages.find((l) => l.code === "it")?.done ?? 0) === 0, status.languages.filter((l) => l.done));
 

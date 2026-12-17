@@ -2,6 +2,7 @@ import { db } from "@/db/drizzle";
 import { listing } from "@/db/schema";
 import { after } from "next/server";
 import { eq, sql } from "drizzle-orm";
+import { askGroqJson, groqEnabled, GroqLimitError } from "@/lib/groq";
 import { describeShape, parseFormatHint, type LogFormat } from "@/lib/log-fields";
 
 /**
@@ -11,11 +12,10 @@ import { describeShape, parseFormatHint, type LogFormat } from "@/lib/log-fields
  * labelled fields with no further AI calls.
  *
  * Only the *shape* of each field is sent (length, character types, email
- * domain), never a login, password or cookie. Needs ANTHROPIC_API_KEY; without
+ * domain), never a login, password or cookie. Needs GROQ_API_KEY; without
  * it the description hint and the built-in rules are used.
  */
 
-const MODEL = "claude-haiku-5-5";
 const RETRY_AFTER_MS = 7 * 24 * 60 * 60 * 1000;
 const ALLOWED = [
   "Username", "UID", "Password", "Email", "Email password", "Recovery email",
@@ -25,46 +25,26 @@ const ALLOWED = [
 type Meta = Record<string, unknown> & { logFormat?: LogFormat; logFormatTriedAt?: string };
 
 export function aiLogFormatEnabled(): boolean {
-  return !!process.env.ANTHROPIC_API_KEY;
+  return groqEnabled();
 }
 
-async function askClaude(description: string, shapes: string[][]): Promise<string[] | null> {
+async function askAi(description: string, shapes: string[][]): Promise<string[] | null> {
   const fieldCount = shapes[0].length;
   const samples = shapes
     .map((s, i) => `Line ${i + 1}:\n${s.map((d, j) => `  field ${j + 1}: ${d}`).join("\n")}`)
     .join("\n");
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: {
-      "content-type": "application/json",
-      "x-api-key": process.env.ANTHROPIC_API_KEY!,
-      "anthropic-version": "2023-06-01",
-    },
-    body: JSON.stringify({
-      model: MODEL,
-      max_tokens: 300,
-      system:
-        "You label the fields of social-media account logs sold on a marketplace. Each log is one line split by a delimiter. " +
-        "You only see each field's shape, never its value. Usual order: login (username/UID/email), password, email, email password, recovery email, then extras such as 2FA secret, cookie, token. " +
-        "A password can contain @ and look like an email; a field right after the login is usually the password. " +
-        `Use these labels: ${ALLOWED.join(", ")}. If the listing description names a field none of these fit, use a short label (max 3 words) from it. ` +
-        'Reply with JSON only: {"labels": ["...", ...]} with exactly one label per field.',
-      messages: [
-        {
-          role: "user",
-          content: `Listing description:\n${description.slice(0, 1500) || "(none)"}\n\nEach line has ${fieldCount} fields.\n${samples}`,
-        },
-      ],
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new Error(`Anthropic ${res.status}`);
-  const data = (await res.json()) as { content?: Array<{ type: string; text?: string }> };
-  const text = data.content?.find((c) => c.type === "text")?.text ?? "";
-  const match = text.match(/\{[\s\S]*\}/);
-  if (!match) return null;
-  const parsed = JSON.parse(match[0]) as { labels?: unknown };
-  const labels = Array.isArray(parsed.labels) ? parsed.labels : null;
+  const parsed = (await askGroqJson({
+    system:
+      "You label the fields of social-media account logs sold on a marketplace. Each log is one line split by a delimiter. " +
+      "You only see each field's shape, never its value. Usual order: login (username/UID/email), password, email, email password, recovery email, then extras such as 2FA secret, cookie, token. " +
+      "A password can contain @ and look like an email; a field right after the login is usually the password. " +
+      `Use these labels: ${ALLOWED.join(", ")}. If the listing description names a field none of these fit, use a short label (max 3 words) from it. ` +
+      'Reply with JSON only: {"labels": ["...", ...]} with exactly one label per field.',
+    user: `Listing description:\n${description.slice(0, 1500) || "(none)"}\n\nEach line has ${fieldCount} fields.\n${samples}`,
+    maxTokens: 1000,
+    timeoutMs: 15_000,
+  })) as { labels?: unknown } | null;
+  const labels = Array.isArray(parsed?.labels) ? parsed.labels : null;
   if (!labels || labels.length !== fieldCount) return null;
   if (!labels.every((l) => typeof l === "string" && l.trim().length > 0 && l.length <= 24)) return null;
   return labels.map((l) => (l as string).trim());
@@ -110,10 +90,14 @@ export async function learnLogFormat(listingId: string, lines: string[]): Promis
 
     // Two fields are login + password; the rules already get that right.
     if (shapes[0].length === 2) return;
-    const labels = await askClaude(row.description ?? "", shapes).catch((e) => {
+    let labels: string[] | null = null;
+    try {
+      labels = await askAi(row.description ?? "", shapes);
+    } catch (e) {
       console.error("[log-format-ai] request failed", e);
-      return null;
-    });
+      // Only busy: the next sale tries again instead of waiting a week.
+      if (e instanceof GroqLimitError) return;
+    }
 
     const delimiter = lines[0].includes("|") ? "|" : lines[0].includes("\t") ? "\t" : ":";
     const patch = labels ? { logFormat: { labels, delimiter } } : { logFormatTriedAt: new Date().toISOString() };
