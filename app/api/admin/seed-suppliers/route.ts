@@ -26,7 +26,7 @@ const SUPPLIERS = [
     id: "supplier-acctshop",
     name: "AcctShop",
     slug: "acctshop",
-    apiUrl: "https://acctshop.com",
+    apiUrl: "https://acctport.com", // AcctShop moved here (Dec 2026)
     apiKey: process.env.SUPPLIER_ACCTSHOP_API_KEY ?? "",
   },
   {
