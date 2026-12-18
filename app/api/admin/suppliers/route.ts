@@ -51,7 +51,7 @@ async function getAcctShopBalance(): Promise<number | null> {
   const apiKey = process.env.SUPPLIER_ACCTSHOP_API_KEY?.trim();
   if (!apiKey) return null;
   try {
-    const url = `https://acctshop.com/api/profile.php?api_key=${apiKey}`;
+    const url = `https://acctport.com/api/profile.php?api_key=${apiKey}`;
     const res = await fetch(url, { next: { revalidate: 60 } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
